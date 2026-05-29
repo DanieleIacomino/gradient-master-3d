@@ -8,7 +8,21 @@
 [ext_resource type="Script" uid="uid://dutdk1xeqdo62" path="res://gaze_player.gd" id="5_lquwl"]
 
 [sub_resource type="Environment" id="Environment_7dm0k"]
-background_mode = 2
+background_mode = 1
+background_color = Color(0, 0, 0.4244107, 1)
+ambient_light_color = Color(0.37129077, 0.317117, 0.015166385, 1)
+glow_enabled = true
+glow_intensity = 0.8
+glow_bloom = 0.2
+fog_enabled = true
+fog_light_color = Color(0.20392157, 0.0627451, 0.6784314, 1)
+fog_sun_scatter = 0.05
+fog_density = 0.05
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_7mycd"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_7mycd"]
+material = SubResource("ShaderMaterial_7mycd")
 
 [node name="main" type="Node3D" unique_id=1071783000]
 
@@ -19,6 +33,10 @@ transform = Transform3D(0.70710677, -0.49999997, 0.49999997, 0, 0.70710677, 0.70
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1850590357]
 environment = SubResource("Environment_7dm0k")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="WorldEnvironment" unique_id=959468047]
+transform = Transform3D(50, 0, 0, 0, 1, 0, 0, 0, 50, 0, -3, 0)
+mesh = SubResource("PlaneMesh_7mycd")
 
 [node name="Neural Network" type="Node3D" parent="." unique_id=161157935]
 script = ExtResource("1_ig7tw")
