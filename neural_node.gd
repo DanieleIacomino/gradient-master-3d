@@ -23,7 +23,7 @@ func increase_weight() -> void:
 	if not is_interactive:
 		return
 
-	weight = clamp(weight + 0.1, -1.0, 1.0)
+	weight = clamp(weight + 0.5, -1.0, 1.0)
 	update_visual()
 	emit_signal("weight_changed")
 
@@ -31,7 +31,7 @@ func decrease_weight() -> void:
 	if not is_interactive:
 		return
 
-	weight = clamp(weight - 0.1, -1.0, 1.0)
+	weight = clamp(weight - 0.5, -1.0, 1.0)
 	update_visual()
 	emit_signal("weight_changed")
 
