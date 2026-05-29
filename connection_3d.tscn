@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://cdrq6h55tavjo"]
+
+[ext_resource type="Script" uid="uid://c4lxjsg4qmu6p" path="res://connection_3d.gd" id="1_2dx3y"]
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_5tdex"]
+
+[node name="connection_3d" type="Node3D" unique_id=298809692]
+script = ExtResource("1_2dx3y")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=1937014080]
+mesh = SubResource("CylinderMesh_5tdex")
