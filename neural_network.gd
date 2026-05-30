@@ -5,9 +5,14 @@ extends Node3D
 @export var pulse_scene: PackedScene
 
 @export var target_value: float = 0.75
-@export var tolerance: float = 0.03
-@export var max_moves: int = 12
-@export var min_initial_error: float = 0.22
+@export var tolerance: float = 0.05
+@export var max_moves: int = 14
+@export var min_initial_error: float = 0.18
+
+@export var min_input_value: float = -2.0
+@export var max_input_value: float = 2.0
+@export var connection_weight_min_abs: float = 0.25
+@export var connection_weight_max_abs: float = 0.85
 
 @onready var ui_root: Control = $"../CanvasLayer/Control"
 @onready var target_label: Label = $"../CanvasLayer/Control/TargetLabel"
@@ -26,13 +31,17 @@ var tutorial_text: Label
 var easy_button: Button
 var medium_button: Button
 var hard_button: Button
-
+var input_suggestions: Array[float] = []
+var connection_feedbacks: Array[float] = []
 var game_started: bool = false
 
 var input_nodes: Array[Node3D] = []
 var hidden_nodes: Array[Node3D] = []
 var output_node: Node3D
 var connections: Array = []
+
+var input_hidden_weights: Array = []
+var hidden_output_weights: Array = []
 
 var current_output: float = 0.0
 var previous_error: float = 999.0
@@ -114,7 +123,15 @@ func create_network() -> void:
 		node.is_interactive = true
 		node.node_type = "input"
 		node.weight = 0.0
-		node.secret_bias = randf_range(-0.45, 0.45)
+		node.secret_bias = 0.0
+
+		if "weight_step" in node:
+			node.weight_step = 0.75
+		if "min_weight" in node:
+			node.min_weight = min_input_value
+		if "max_weight" in node:
+			node.max_weight = max_input_value
+
 		node.weight_changed.connect(update_output)
 		node.update_visual()
 
@@ -129,7 +146,7 @@ func create_network() -> void:
 		node.is_interactive = false
 		node.node_type = "hidden"
 		node.weight = 0.0
-		node.secret_bias = randf_range(-0.5, 0.5)
+		node.secret_bias = randf_range(-0.25, 0.25)
 		node.update_visual()
 
 		hidden_nodes.append(node)
@@ -142,7 +159,7 @@ func create_network() -> void:
 	output_node.is_interactive = false
 	output_node.node_type = "output"
 	output_node.weight = 0.0
-	output_node.secret_bias = randf_range(-0.5, 0.5)
+	output_node.secret_bias = randf_range(-0.25, 0.25)
 	output_node.update_visual()
 
 	create_connections()
@@ -182,41 +199,111 @@ func setup_new_level() -> void:
 		end_panel.visible = false
 
 	for node in input_nodes:
-		node.weight = 0.0
-		node.secret_bias = randf_range(-0.45, 0.45)
+		node.weight = randf_range(-0.5, 0.5)
+		node.secret_bias = 0.0
 		node.update_visual()
 
 	for node in hidden_nodes:
-		node.secret_bias = randf_range(-0.55, 0.55)
+		node.secret_bias = randf_range(-0.25, 0.25)
 
 	if output_node != null:
-		output_node.secret_bias = randf_range(-0.55, 0.55)
+		output_node.secret_bias = randf_range(-0.25, 0.25)
+
+	randomize_network_weights()
 
 	current_output = calculate_network_output()
-	generate_distant_target()
+	generate_reachable_target()
 	calculate_output_without_move()
+
+
+func random_connection_weight() -> float:
+	var sign_value: float = 1.0
+
+	if randf() < 0.5:
+		sign_value = -1.0
+
+	var magnitude: float = randf_range(connection_weight_min_abs, connection_weight_max_abs)
+
+	return sign_value * magnitude
+
+
+func randomize_network_weights() -> void:
+	input_hidden_weights.clear()
+	hidden_output_weights.clear()
+
+	for i in range(input_nodes.size()):
+		var row: Array[float] = []
+
+		for h in range(hidden_nodes.size()):
+			row.append(random_connection_weight())
+
+		input_hidden_weights.append(row)
+
+	for h in range(hidden_nodes.size()):
+		hidden_output_weights.append(random_connection_weight())
 
 
 func calculate_network_output() -> float:
 	var hidden_outputs: Array[float] = []
 
-	for hidden_node in hidden_nodes:
+	if input_hidden_weights.size() != input_nodes.size():
+		randomize_network_weights()
+
+	for h in range(hidden_nodes.size()):
+		var hidden_node: Node3D = hidden_nodes[h]
 		var hidden_sum: float = float(hidden_node.secret_bias)
 
-		for input_node in input_nodes:
-			hidden_sum += float(input_node.get_effective_value())
+		for i in range(input_nodes.size()):
+			var input_node: Node3D = input_nodes[i]
+			var input_value: float = float(input_node.get_effective_value())
+			var connection_weight: float = float(input_hidden_weights[i][h])
+
+			hidden_sum += input_value * connection_weight
 
 		var hidden_output: float = sigmoid(hidden_sum)
+
 		hidden_node.weight = hidden_output
 		hidden_node.update_visual()
 		hidden_outputs.append(hidden_output)
 
 	var output_sum: float = float(output_node.secret_bias)
 
-	for value in hidden_outputs:
-		output_sum += value
+	for h in range(hidden_outputs.size()):
+		var hidden_value: float = hidden_outputs[h]
+		var connection_weight: float = float(hidden_output_weights[h])
+
+		output_sum += hidden_value * connection_weight
 
 	return sigmoid(output_sum)
+
+
+func generate_reachable_target() -> void:
+	var original_weights: Array[float] = []
+
+	for node in input_nodes:
+		original_weights.append(node.weight)
+
+	var possible_targets: Array[float] = []
+
+	for attempt in range(120):
+		for node in input_nodes:
+			node.weight = randf_range(min_input_value, max_input_value)
+
+		var possible_output: float = calculate_network_output()
+
+		if abs(possible_output - current_output) >= min_initial_error:
+			possible_targets.append(possible_output)
+
+	for i in range(input_nodes.size()):
+		input_nodes[i].weight = original_weights[i]
+		input_nodes[i].update_visual()
+
+	current_output = calculate_network_output()
+
+	if possible_targets.size() > 0:
+		target_value = possible_targets.pick_random()
+	else:
+		target_value = clamp(current_output + randf_range(-0.22, 0.22), 0.1, 0.9)
 
 
 func calculate_output_without_move() -> void:
@@ -264,9 +351,16 @@ func update_output() -> void:
 
 
 func update_connections_feedback() -> void:
-	for data in connections:
-		data["connection"].set_feedback(global_feedback)
+	calculate_individual_connection_feedbacks()
 
+	for i in range(connections.size()):
+		var connection: Node3D = connections[i]["connection"]
+		var feedback: float = 0.0
+
+		if i < connection_feedbacks.size():
+			feedback = connection_feedbacks[i]
+
+		connection.set_feedback(feedback)
 
 func spawn_pulses() -> void:
 	if pulse_scene == null:
@@ -352,9 +446,9 @@ func check_game_state() -> void:
 
 
 func get_star_rating() -> String:
-	if moves_used <= 6:
+	if moves_used <= 7:
 		return "★★★"
-	elif moves_used <= 9:
+	elif moves_used <= 11:
 		return "★★"
 	else:
 		return "★"
@@ -432,7 +526,7 @@ func create_tutorial_menu() -> void:
 
 	tutorial_title = Label.new()
 	tutorial_panel.add_child(tutorial_title)
-	tutorial_title.text = "Gradient Master"
+	tutorial_title.text = "GRADIENT MASTER"
 	tutorial_title.position = Vector2(0, 25)
 	tutorial_title.size = Vector2(900, 70)
 	tutorial_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -465,9 +559,9 @@ func create_tutorial_menu() -> void:
 		+ "Scegli una difficoltà per iniziare."
 	)
 
-	easy_button = create_difficulty_button("FACILE", Vector2(95, 670))
-	medium_button = create_difficulty_button("INTERMEDIO", Vector2(355, 670))
-	hard_button = create_difficulty_button("DIFFICILE", Vector2(615, 670))
+	easy_button = create_difficulty_button("FACILE", Vector2(95, 735))
+	medium_button = create_difficulty_button("INTERMEDIO", Vector2(355, 735))
+	hard_button = create_difficulty_button("DIFFICILE", Vector2(615, 735))
 
 	tutorial_panel.add_child(easy_button)
 	tutorial_panel.add_child(medium_button)
@@ -512,24 +606,24 @@ func show_tutorial_menu() -> void:
 
 
 func start_easy_level() -> void:
-	max_moves = 16
-	tolerance = 0.06
-	min_initial_error = 0.18
+	max_moves = 18
+	tolerance = 0.07
+	min_initial_error = 0.15
 	start_game_after_difficulty()
 
 
 
 func start_medium_level() -> void:
-	max_moves = 12
-	tolerance = 0.035
-	min_initial_error = 0.24
+	max_moves = 14
+	tolerance = 0.05
+	min_initial_error = 0.18
 	start_game_after_difficulty()
 
 
 func start_hard_level() -> void:
-	max_moves = 8
-	tolerance = 0.02
-	min_initial_error = 0.32
+	max_moves = 10
+	tolerance = 0.04
+	min_initial_error = 0.22
 	start_game_after_difficulty()
 
 
@@ -546,16 +640,6 @@ func start_game_after_difficulty() -> void:
 	setup_new_level()
 
 
-func generate_distant_target() -> void:
-	target_value = randf_range(0.15, 0.9)
-
-	var attempts: int = 0
-
-	while abs(target_value - current_output) < min_initial_error and attempts < 50:
-		target_value = randf_range(0.15, 0.9)
-		attempts += 1
-
-
 func reset_level() -> void:
 	if not game_started:
 		show_tutorial_menu()
@@ -565,4 +649,52 @@ func reset_level() -> void:
 
 
 func sigmoid(x: float) -> float:
+	
 	return 1.0 / (1.0 + exp(-x))
+func calculate_individual_connection_feedbacks() -> void:
+	connection_feedbacks.clear()
+
+	var error_direction: float = sign(target_value - current_output)
+
+	if abs(target_value - current_output) < 0.001:
+		error_direction = 0.0
+
+	var raw_values: Array[float] = []
+
+	for data in connections:
+		var from_node: Node3D = data["from"]
+		var to_node: Node3D = data["to"]
+
+		var raw_feedback: float = 0.0
+
+		var input_index: int = input_nodes.find(from_node)
+		var hidden_from_index: int = hidden_nodes.find(from_node)
+		var hidden_to_index: int = hidden_nodes.find(to_node)
+
+		if input_index != -1 and hidden_to_index != -1:
+			var input_value: float = float(from_node.get_effective_value())
+			var connection_weight: float = float(input_hidden_weights[input_index][hidden_to_index])
+			var downstream_weight: float = float(hidden_output_weights[hidden_to_index])
+
+			var contribution_to_output: float = input_value * connection_weight * downstream_weight
+
+			raw_feedback = error_direction * contribution_to_output
+
+		elif hidden_from_index != -1 and to_node == output_node:
+			var hidden_value: float = float(from_node.weight)
+			var connection_weight: float = float(hidden_output_weights[hidden_from_index])
+
+			var contribution_to_output: float = hidden_value * connection_weight
+
+			raw_feedback = error_direction * contribution_to_output
+
+		raw_values.append(raw_feedback)
+
+	var max_abs: float = 0.001
+
+	for value in raw_values:
+		max_abs = max(max_abs, abs(value))
+
+	for value in raw_values:
+		var normalized_value: float = clamp(value / max_abs, -1.0, 1.0)
+		connection_feedbacks.append(normalized_value)
