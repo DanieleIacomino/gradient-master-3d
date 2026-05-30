@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://16sx5gxmant0"
+path="res://.godot/imported/Lightless Dawn.mp3-db15b0c141c1d51e62f6fa6f23022a75.mp3str"
+
+[deps]
+
+source_file="res://audio/Lightless Dawn.mp3"
+dest_files=["res://.godot/imported/Lightless Dawn.mp3-db15b0c141c1d51e62f6fa6f23022a75.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

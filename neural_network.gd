@@ -9,36 +9,74 @@ extends Node3D
 @export var max_moves: int = 12
 @export var min_initial_error: float = 0.22
 
+@onready var ui_root: Control = $"../CanvasLayer/Control"
 @onready var target_label: Label = $"../CanvasLayer/Control/TargetLabel"
 @onready var output_label: Label = $"../CanvasLayer/Control/OutputLabel"
 @onready var moves_label: Label = $"../CanvasLayer/Control/MovesLabel"
 @onready var status_label: Label = $"../CanvasLayer/Control/StatusLabel"
 
+var end_panel: Control
+var end_title: Label
+var end_text: Label
+var restart_button: Control
+
+var tutorial_panel: Panel
+var tutorial_title: Label
+var tutorial_text: Label
+var easy_button: Button
+var medium_button: Button
+var hard_button: Button
+
+var game_started: bool = false
+
 var input_nodes: Array[Node3D] = []
 var hidden_nodes: Array[Node3D] = []
 var output_node: Node3D
-
 var connections: Array = []
 
 var current_output: float = 0.0
-
-var pulse_timer: float = 0.0
-var pulse_interval: float = 0.35
-
 var previous_error: float = 999.0
 var global_feedback: float = 0.0
-
 var moves_used: int = 0
 var game_finished: bool = false
+var combo: int = 0
+var best_error: float = 999.0
+var pulse_timer: float = 0.0
+var pulse_interval: float = 0.28
 
 
 func _ready() -> void:
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	if neural_node_scene == null:
+		push_error("Manca Neural Node Scene nell'Inspector")
+		return
+
+	if connection_scene == null:
+		push_error("Manca Connection Scene nell'Inspector")
+		return
+
+	end_panel = get_node_or_null("../CanvasLayer/Control/EndPanel")
+	end_title = get_node_or_null("../CanvasLayer/Control/EndPanel/EndTitle")
+	end_text = get_node_or_null("../CanvasLayer/Control/EndPanel/EndText")
+	restart_button = get_node_or_null("../CanvasLayer/Control/EndPanel/RestartButton")
+
+	if restart_button != null and restart_button is Button:
+		restart_button.pressed.connect(reset_level)
+
+	setup_end_panel_ui()
+
 	randomize()
 	create_network()
-	setup_new_level()
+	create_tutorial_menu()
+	show_tutorial_menu()
 
 
 func _process(delta: float) -> void:
+	if not game_started:
+		return
+
 	pulse_timer += delta
 
 	if pulse_timer >= pulse_interval:
@@ -47,44 +85,47 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_accept"):
-		reset_level()
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_R:
+			reset_level()
+
+		if event.keycode == KEY_ESCAPE:
+			show_tutorial_menu()
 
 
 func create_network() -> void:
-	var input_positions := [
-		Vector3(-4, 1.5, 0),
+	var input_positions: Array[Vector3] = [
+		Vector3(-4, 1.7, 0),
 		Vector3(-4, 0, 0),
-		Vector3(-4, -1.5, 0)
+		Vector3(-4, -1.7, 0)
 	]
 
-	var hidden_positions := [
-		Vector3(0, 1, 0),
-		Vector3(0, -1, 0)
+	var hidden_positions: Array[Vector3] = [
+		Vector3(0, 1.1, 0),
+		Vector3(0, -1.1, 0)
 	]
 
 	for i in range(input_positions.size()):
-		var node = neural_node_scene.instantiate()
+		var node: Node3D = neural_node_scene.instantiate()
 		add_child(node)
 
 		node.position = input_positions[i]
-		node.node_name = "Input " + str(i + 1)
+		node.node_name = "INPUT " + str(i + 1)
 		node.is_interactive = true
 		node.node_type = "input"
 		node.weight = 0.0
-		node.secret_bias = randf_range(-0.4, 0.4)
-		node.update_visual()
-
+		node.secret_bias = randf_range(-0.45, 0.45)
 		node.weight_changed.connect(update_output)
+		node.update_visual()
 
 		input_nodes.append(node)
 
 	for i in range(hidden_positions.size()):
-		var node = neural_node_scene.instantiate()
+		var node: Node3D = neural_node_scene.instantiate()
 		add_child(node)
 
 		node.position = hidden_positions[i]
-		node.node_name = "Hidden " + str(i + 1)
+		node.node_name = "HIDDEN " + str(i + 1)
 		node.is_interactive = false
 		node.node_type = "hidden"
 		node.weight = 0.0
@@ -97,7 +138,7 @@ func create_network() -> void:
 	add_child(output_node)
 
 	output_node.position = Vector3(4, 0, 0)
-	output_node.node_name = "Output"
+	output_node.node_name = "OUTPUT"
 	output_node.is_interactive = false
 	output_node.node_type = "output"
 	output_node.weight = 0.0
@@ -110,28 +151,22 @@ func create_network() -> void:
 func create_connections() -> void:
 	for input_node in input_nodes:
 		for hidden_node in hidden_nodes:
-			var connection = connection_scene.instantiate()
-			add_child(connection)
-
-			connection.setup_connection(input_node.position, hidden_node.position)
-
-			connections.append({
-				"from": input_node,
-				"to": hidden_node,
-				"connection": connection
-			})
+			add_connection(input_node, hidden_node)
 
 	for hidden_node in hidden_nodes:
-		var connection = connection_scene.instantiate()
-		add_child(connection)
+		add_connection(hidden_node, output_node)
 
-		connection.setup_connection(hidden_node.position, output_node.position)
 
-		connections.append({
-			"from": hidden_node,
-			"to": output_node,
-			"connection": connection
-		})
+func add_connection(from_node: Node3D, to_node: Node3D) -> void:
+	var connection: Node3D = connection_scene.instantiate()
+	add_child(connection)
+	connection.setup_connection(from_node.position, to_node.position)
+
+	connections.append({
+		"from": from_node,
+		"to": to_node,
+		"connection": connection
+	})
 
 
 func setup_new_level() -> void:
@@ -139,16 +174,23 @@ func setup_new_level() -> void:
 	game_finished = false
 	global_feedback = 0.0
 	previous_error = 999.0
+	best_error = 999.0
+	combo = 0
+	pulse_timer = 0.0
+
+	if end_panel != null:
+		end_panel.visible = false
 
 	for node in input_nodes:
 		node.weight = 0.0
-		node.secret_bias = randf_range(-0.4, 0.4)
+		node.secret_bias = randf_range(-0.45, 0.45)
 		node.update_visual()
 
 	for node in hidden_nodes:
-		node.secret_bias = randf_range(-0.5, 0.5)
+		node.secret_bias = randf_range(-0.55, 0.55)
 
-	output_node.secret_bias = randf_range(-0.5, 0.5)
+	if output_node != null:
+		output_node.secret_bias = randf_range(-0.55, 0.55)
 
 	current_output = calculate_network_output()
 	generate_distant_target()
@@ -159,19 +201,17 @@ func calculate_network_output() -> float:
 	var hidden_outputs: Array[float] = []
 
 	for hidden_node in hidden_nodes:
-		var hidden_sum: float = hidden_node.secret_bias
+		var hidden_sum: float = float(hidden_node.secret_bias)
 
 		for input_node in input_nodes:
-			hidden_sum += input_node.get_effective_value()
+			hidden_sum += float(input_node.get_effective_value())
 
 		var hidden_output: float = sigmoid(hidden_sum)
-
 		hidden_node.weight = hidden_output
 		hidden_node.update_visual()
-
 		hidden_outputs.append(hidden_output)
 
-	var output_sum: float = output_node.secret_bias
+	var output_sum: float = float(output_node.secret_bias)
 
 	for value in hidden_outputs:
 		output_sum += value
@@ -181,8 +221,8 @@ func calculate_network_output() -> float:
 
 func calculate_output_without_move() -> void:
 	current_output = calculate_network_output()
-
 	previous_error = abs(target_value - current_output)
+	best_error = previous_error
 
 	output_node.weight = current_output
 	output_node.update_visual()
@@ -190,22 +230,29 @@ func calculate_output_without_move() -> void:
 	update_connections_feedback()
 	update_ui()
 
-	status_label.text = "Adjust weights"
+	status_label.text = "ADJUST THE NETWORK"
 
 
 func update_output() -> void:
+	if not game_started:
+		return
+
 	if game_finished:
 		return
 
 	moves_used += 1
-
 	current_output = calculate_network_output()
 
 	var current_error: float = abs(target_value - current_output)
 	var delta_error: float = previous_error - current_error
 
-	global_feedback = clamp(delta_error * 20.0, -1.0, 1.0)
+	if delta_error > 0.0:
+		combo += 1
+	else:
+		combo = 0
 
+	best_error = min(best_error, current_error)
+	global_feedback = clamp(delta_error * 24.0, -1.0, 1.0)
 	previous_error = current_error
 
 	output_node.weight = current_output
@@ -218,8 +265,7 @@ func update_output() -> void:
 
 func update_connections_feedback() -> void:
 	for data in connections:
-		var connection = data["connection"]
-		connection.set_feedback(global_feedback)
+		data["connection"].set_feedback(global_feedback)
 
 
 func spawn_pulses() -> void:
@@ -227,7 +273,7 @@ func spawn_pulses() -> void:
 		return
 
 	for data in connections:
-		var pulse = pulse_scene.instantiate()
+		var pulse: Node3D = pulse_scene.instantiate()
 		add_child(pulse)
 
 		pulse.setup_pulse(
@@ -240,26 +286,33 @@ func spawn_pulses() -> void:
 func update_ui() -> void:
 	var error: float = abs(target_value - current_output)
 
-	target_label.text = "TARGET: " + str(snapped(target_value, 0.01))
+	target_label.text = "TARGET  " + str(snapped(target_value, 0.01))
 
 	output_label.text = (
-		"OUTPUT: "
+		"OUTPUT  "
 		+ str(snapped(current_output, 0.01))
-		+ " | ERROR: "
+		+ "   ERROR  "
 		+ str(snapped(error, 0.01))
 	)
 
 	moves_label.text = (
-		"MOVES: "
+		"MOVES  "
 		+ str(moves_used)
-		+ " / "
+		+ "/"
 		+ str(max_moves)
+		+ "   COMBO x"
+		+ str(combo)
 	)
 
 	if game_finished:
 		return
 
-	status_label.text = "Adjust weights"
+	if global_feedback > 0.15:
+		status_label.text = "GOOD SIGNAL"
+	elif global_feedback < -0.15:
+		status_label.text = "BAD SIGNAL"
+	else:
+		status_label.text = "SEARCHING..."
 
 
 func check_game_state() -> void:
@@ -267,10 +320,229 @@ func check_game_state() -> void:
 
 	if error <= tolerance:
 		game_finished = true
-		status_label.text = "SUCCESS"
+		status_label.text = "HAI VINTO!"
+
+		var stars: String = get_star_rating()
+
+		if end_title != null:
+			end_title.text = "HAI VINTO!"
+
+		if end_text != null:
+			end_text.text = "Sistema sincronizzato.\n" + stars + "\nMosse usate: " + str(moves_used)
+
+		show_end_panel()
+
+		global_feedback = 1.0
+		update_connections_feedback()
+
 	elif moves_used >= max_moves:
 		game_finished = true
-		status_label.text = "GAME OVER"
+		status_label.text = "HAI PERSO"
+
+		if end_title != null:
+			end_title.text = "HAI PERSO"
+
+		if end_text != null:
+			end_text.text = "La rete non è sincronizzata.\nRitenta e trova il segnale giusto."
+
+		show_end_panel()
+
+		global_feedback = -1.0
+		update_connections_feedback()
+
+
+func get_star_rating() -> String:
+	if moves_used <= 6:
+		return "★★★"
+	elif moves_used <= 9:
+		return "★★"
+	else:
+		return "★"
+
+
+func setup_end_panel_ui() -> void:
+	if end_panel == null:
+		return
+
+	var screen_size: Vector2 = get_viewport().get_visible_rect().size
+
+	end_panel.visible = false
+	end_panel.size = Vector2(620, 330)
+	end_panel.position = screen_size * 0.5 - end_panel.size * 0.5
+	end_panel.scale = Vector2.ONE
+	end_panel.modulate = Color(0.12, 0.02, 0.35, 0.92)
+
+	if end_title != null:
+		end_title.position = Vector2(0, 35)
+		end_title.size = Vector2(620, 75)
+		end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		end_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		end_title.add_theme_font_size_override("font_size", 56)
+		end_title.add_theme_color_override("font_color", Color(0.2, 1.0, 0.8))
+
+	if end_text != null:
+		end_text.position = Vector2(35, 120)
+		end_text.size = Vector2(550, 100)
+		end_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		end_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		end_text.add_theme_font_size_override("font_size", 26)
+		end_text.add_theme_color_override("font_color", Color.WHITE)
+
+	if restart_button != null:
+		restart_button.position = Vector2(200, 245)
+		restart_button.size = Vector2(220, 58)
+		restart_button.visible = true
+
+		if restart_button is Button:
+			restart_button.text = "RICOMINCIA"
+			restart_button.add_theme_font_size_override("font_size", 24)
+
+
+func show_end_panel() -> void:
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	if end_panel == null:
+		return
+
+	var screen_size: Vector2 = get_viewport().get_visible_rect().size
+
+	end_panel.size = Vector2(620, 330)
+	end_panel.position = screen_size * 0.5 - end_panel.size * 0.5
+	end_panel.visible = true
+	end_panel.scale = Vector2(0.75, 0.75)
+	end_panel.modulate = Color(0.12, 0.02, 0.35, 0.0)
+
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(end_panel, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(end_panel, "modulate:a", 0.92, 0.25)
+
+
+func create_tutorial_menu() -> void:
+	if ui_root == null:
+		return
+
+	tutorial_panel = Panel.new()
+	tutorial_panel.name = "TutorialPanel"
+	ui_root.add_child(tutorial_panel)
+
+	tutorial_panel.size = Vector2(900, 650)
+	tutorial_panel.position = get_viewport().get_visible_rect().size * 0.5 - tutorial_panel.size * 0.5
+	tutorial_panel.modulate = Color(1, 1, 1, 0.97)
+
+	tutorial_title = Label.new()
+	tutorial_panel.add_child(tutorial_title)
+	tutorial_title.text = "Gradient Master"
+	tutorial_title.position = Vector2(0, 25)
+	tutorial_title.size = Vector2(900, 70)
+	tutorial_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tutorial_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tutorial_title.add_theme_font_size_override("font_size", 48)
+	tutorial_title.add_theme_color_override("font_color", Color.BLACK)
+
+	tutorial_text = Label.new()
+	tutorial_panel.add_child(tutorial_text)
+	tutorial_text.position = Vector2(80, 110)
+	tutorial_text.size = Vector2(760, 390)
+	tutorial_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	tutorial_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	tutorial_text.add_theme_font_size_override("font_size", 22)
+	tutorial_text.add_theme_color_override("font_color", Color(0.95, 0.95, 1.0))
+
+	tutorial_text.text = (
+		"OBIETTIVO:\n"
+		+ "Porta OUTPUT il più vicino possibile al TARGET.\n\n"
+		+ "CONTROLLI:\n"
+		+ "Click Sinistro = aumenta il nodo\n"
+		+ "Click Destro = diminuisce il nodo\n"
+		+ "R = ricomincia\n"
+		+ "ESC = torna al menu\n\n"
+		+ "PALLINI E SEGNALI:\n"
+		+ "● Verde  = mossa buona, errore diminuito\n"
+		+ "● Rosso  = mossa cattiva, errore aumentato\n"
+		+ "● Blu    = segnale neutro\n"
+		+ "● Viola  = nodo nascosto della rete\n\n"
+		+ "Scegli una difficoltà per iniziare."
+	)
+
+	easy_button = create_difficulty_button("FACILE", Vector2(95, 670))
+	medium_button = create_difficulty_button("INTERMEDIO", Vector2(355, 670))
+	hard_button = create_difficulty_button("DIFFICILE", Vector2(615, 670))
+
+	tutorial_panel.add_child(easy_button)
+	tutorial_panel.add_child(medium_button)
+	tutorial_panel.add_child(hard_button)
+
+	easy_button.pressed.connect(start_easy_level)
+	medium_button.pressed.connect(start_medium_level)
+	hard_button.pressed.connect(start_hard_level)
+
+
+func create_difficulty_button(button_text: String, button_position: Vector2) -> Button:
+	var button := Button.new()
+	button.text = button_text
+	button.position = button_position
+	button.size = Vector2(190, 70)
+	button.add_theme_font_size_override("font_size", 22)
+	button.modulate = Color.WHITE
+	button.add_theme_color_override("font_color", Color.BLACK)
+	return button
+
+
+func set_main_hud_visible(value: bool) -> void:
+	target_label.visible = value
+	output_label.visible = value
+	moves_label.visible = value
+	status_label.visible = value
+
+	if end_panel != null:
+		end_panel.visible = false
+
+
+func show_tutorial_menu() -> void:
+	game_started = false
+	game_finished = true
+
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	set_main_hud_visible(false)
+
+	if tutorial_panel != null:
+		tutorial_panel.visible = true
+		tutorial_panel.position = get_viewport().get_visible_rect().size * 0.5 - tutorial_panel.size * 0.5
+
+
+func start_easy_level() -> void:
+	max_moves = 16
+	tolerance = 0.06
+	min_initial_error = 0.18
+	start_game_after_difficulty()
+
+
+func start_medium_level() -> void:
+	max_moves = 12
+	tolerance = 0.035
+	min_initial_error = 0.24
+	start_game_after_difficulty()
+
+
+func start_hard_level() -> void:
+	max_moves = 8
+	tolerance = 0.02
+	min_initial_error = 0.32
+	start_game_after_difficulty()
+
+
+func start_game_after_difficulty() -> void:
+	game_started = true
+	game_finished = false
+
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	set_main_hud_visible(true)
+
+	if tutorial_panel != null:
+		tutorial_panel.visible = false
+
+	setup_new_level()
 
 
 func generate_distant_target() -> void:
@@ -284,6 +556,10 @@ func generate_distant_target() -> void:
 
 
 func reset_level() -> void:
+	if not game_started:
+		show_tutorial_menu()
+		return
+
 	setup_new_level()
 
 
