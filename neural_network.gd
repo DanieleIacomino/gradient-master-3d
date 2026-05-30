@@ -518,6 +518,7 @@ func start_easy_level() -> void:
 	start_game_after_difficulty()
 
 
+
 func start_medium_level() -> void:
 	max_moves = 12
 	tolerance = 0.035
