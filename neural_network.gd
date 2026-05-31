@@ -18,6 +18,8 @@ extends Node3D
 @export var min_input_value: float = -2.0
 @export var max_input_value: float = 2.0
 
+const PRESETS_SAVE_PATH := "user://gradient_master_presets.json"
+
 @onready var ui_root: Control = $"../CanvasLayer/Control"
 @onready var target_label: Label = $"../CanvasLayer/Control/TargetLabel"
 @onready var output_label: Label = $"../CanvasLayer/Control/OutputLabel"
@@ -108,11 +110,15 @@ var solver_report_label: Label
 var solver_next_move_label: Label
 var edit_target_field: SpinBox
 var edit_tolerance_field: SpinBox
+var preset_name_field: LineEdit
+var preset_select: OptionButton
+var preset_status_label: Label
 var edit_input_fields: Array = []
 var edit_weight_fields: Array = []
 var edit_bias_fields: Array = []
 var edit_difficulty_buttons: Array[Button] = []
 var edit_value_change_locked: bool = false
+var level_presets: Dictionary = {}
 
 var game_started: bool = false
 var game_finished: bool = false
@@ -172,6 +178,7 @@ func _ready() -> void:
 		return
 
 	original_level_configs = duplicate_nested_array(level_configs)
+	load_presets_from_disk()
 	setup_network_root()
 	setup_main_hud_ui()
 	setup_end_panel_ui()
@@ -1193,6 +1200,9 @@ func rebuild_edit_fields() -> void:
 	edit_weight_fields.clear()
 	edit_bias_fields.clear()
 	edit_difficulty_buttons.clear()
+	preset_name_field = null
+	preset_select = null
+	preset_status_label = null
 	network_mockup_label = null
 	solver_report_label = null
 	solver_next_move_label = null
@@ -1219,6 +1229,8 @@ func rebuild_edit_fields() -> void:
 	add_edit_label("PARAMETRI")
 	edit_target_field = add_spin_field("Target", target_value, 0.0, 1.0, 0.01)
 	edit_tolerance_field = add_spin_field("Tolerance", tolerance, 0.0, 1.0, 0.01)
+
+	add_preset_controls()
 
 	add_edit_label("INPUT INIZIALI")
 	var input_values: Array = current_level["input_values"]
@@ -1326,6 +1338,43 @@ func add_spin_field(label_text: String, value: float, min_value: float, max_valu
 	row.add_child(spin)
 
 	return spin
+
+
+func add_preset_controls() -> void:
+	add_edit_label("PRESET")
+
+	preset_name_field = LineEdit.new()
+	preset_name_field.placeholder_text = "Nome preset, es. preset 1"
+	preset_name_field.custom_minimum_size = Vector2(330, 34)
+	style_input_field(preset_name_field, 16)
+	get_edit_container().add_child(preset_name_field)
+
+	var save_button := Button.new()
+	save_button.text = "SALVA PRESET"
+	save_button.custom_minimum_size = Vector2(330, 38)
+	style_button(save_button, 18)
+	save_button.pressed.connect(save_current_preset)
+	get_edit_container().add_child(save_button)
+
+	preset_select = OptionButton.new()
+	preset_select.custom_minimum_size = Vector2(330, 38)
+	style_button(preset_select, 17)
+	get_edit_container().add_child(preset_select)
+
+	var load_button := Button.new()
+	load_button.text = "USA PRESET"
+	load_button.custom_minimum_size = Vector2(330, 38)
+	style_button(load_button, 18)
+	load_button.pressed.connect(load_selected_preset)
+	get_edit_container().add_child(load_button)
+
+	preset_status_label = Label.new()
+	preset_status_label.custom_minimum_size = Vector2(330, 42)
+	preset_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	style_label_secondary(preset_status_label, 15)
+	get_edit_container().add_child(preset_status_label)
+
+	refresh_preset_selector()
 
 
 func add_slider_field(label_text: String, value: float, min_value: float, max_value: float, step: float) -> HSlider:
@@ -1729,6 +1778,147 @@ func build_network_mockup_text() -> String:
 	lines.append("Il riquadro a destra aggiorna subito la prossima mossa.")
 
 	return "\n".join(lines)
+
+
+func load_presets_from_disk() -> void:
+	level_presets.clear()
+
+	if not FileAccess.file_exists(PRESETS_SAVE_PATH):
+		return
+
+	var file := FileAccess.open(PRESETS_SAVE_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("Impossibile leggere i preset salvati.")
+		return
+
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if parsed is Dictionary:
+		level_presets = parsed as Dictionary
+	else:
+		push_warning("File preset non valido, ignoro i preset salvati.")
+
+
+func save_presets_to_disk() -> void:
+	var file := FileAccess.open(PRESETS_SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("Impossibile salvare i preset.")
+		return
+
+	file.store_string(JSON.stringify(level_presets, "\t"))
+
+
+func save_current_preset() -> void:
+	if current_level.is_empty() or preset_name_field == null:
+		return
+
+	read_edit_values_into_current_level()
+
+	var preset_name: String = preset_name_field.text.strip_edges()
+	if preset_name.is_empty():
+		preset_name = "preset " + str(get_level_presets().size() + 1)
+		preset_name_field.text = preset_name
+
+	var level_key: String = get_current_level_preset_key()
+	if not level_presets.has(level_key):
+		level_presets[level_key] = {}
+
+	level_presets[level_key][preset_name] = make_preset_from_current_level()
+	save_presets_to_disk()
+	refresh_preset_selector()
+
+	if preset_status_label != null:
+		preset_status_label.text = "Preset salvato: " + preset_name
+
+
+func load_selected_preset() -> void:
+	if preset_select == null or preset_select.item_count <= 0:
+		if preset_status_label != null:
+			preset_status_label.text = "Nessun preset disponibile per questo livello."
+		return
+
+	var preset_name: String = preset_select.get_item_text(preset_select.selected)
+	var presets: Dictionary = get_level_presets()
+
+	if not presets.has(preset_name):
+		return
+
+	apply_preset_data(presets[preset_name])
+	setup_new_level()
+	show_edit_panel()
+
+	if preset_name_field != null:
+		preset_name_field.text = preset_name
+	if preset_status_label != null:
+		preset_status_label.text = "Preset applicato: " + preset_name
+
+
+func refresh_preset_selector() -> void:
+	if preset_select == null:
+		return
+
+	preset_select.clear()
+	var presets: Dictionary = get_level_presets()
+
+	for preset_name in presets.keys():
+		preset_select.add_item(str(preset_name))
+
+	if preset_select.item_count == 0:
+		preset_select.add_item("Nessun preset salvato")
+		preset_select.disabled = true
+	else:
+		preset_select.disabled = false
+
+
+func get_level_presets() -> Dictionary:
+	var level_key: String = get_current_level_preset_key()
+
+	if not level_presets.has(level_key):
+		return {}
+
+	var presets: Variant = level_presets[level_key]
+	if presets is Dictionary:
+		return presets
+
+	return {}
+
+
+func get_current_level_preset_key() -> String:
+	return "level_" + str(current_level_index + 1)
+
+
+func make_preset_from_current_level() -> Dictionary:
+	return {
+		"name": str(current_level["name"]),
+		"difficulty": current_difficulty,
+		"target_value": target_value,
+		"tolerance": tolerance,
+		"input_values": duplicate_nested_array(current_level["input_values"]),
+		"weights": duplicate_nested_array(layer_weights),
+		"biases": duplicate_nested_array(layer_biases)
+	}
+
+
+func apply_preset_data(preset_data: Variant) -> void:
+	if not (preset_data is Dictionary):
+		return
+
+	var data: Dictionary = preset_data as Dictionary
+
+	if data.has("difficulty"):
+		current_difficulty = str(data["difficulty"])
+	if data.has("target_value"):
+		current_level["target_value"] = float(data["target_value"])
+	if data.has("tolerance"):
+		current_level["tolerance"] = float(data["tolerance"])
+	if data.has("input_values"):
+		current_level["input_values"] = duplicate_nested_array(data["input_values"])
+	if data.has("weights"):
+		current_level["weights"] = duplicate_nested_array(data["weights"])
+	if data.has("biases"):
+		current_level["biases"] = duplicate_nested_array(data["biases"])
+
+	level_configs[current_level_index] = current_level
+	update_tutorial_difficulty_buttons()
 
 
 func set_difficulty(difficulty_name: String) -> void:
