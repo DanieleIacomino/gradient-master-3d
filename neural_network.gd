@@ -89,6 +89,14 @@ var end_text: Label
 var retry_button: Button
 var next_button: Button
 
+var top_hud_panel: Panel
+var loss_panel: Panel
+var loss_fill: ColorRect
+var loss_value_label: Label
+var instability_panel: Panel
+var instability_fill: ColorRect
+var instability_value_label: Label
+
 var tutorial_panel: Panel
 var tutorial_title: Label
 var tutorial_text: Label
@@ -152,6 +160,7 @@ var tolerance: float = 0.05
 var max_moves: int = 14
 var current_output: float = 0.0
 var previous_error: float = 999.0
+var initial_level_error: float = 1.0
 var global_feedback: float = 0.0
 var moves_used: int = 0
 var combo: int = 0
@@ -583,6 +592,7 @@ func apply_initial_input_values() -> void:
 func calculate_output_without_move() -> void:
 	current_output = calculate_network_output()
 	previous_error = abs(target_value - current_output)
+	initial_level_error = max(previous_error, tolerance, 0.001)
 	best_error = previous_error
 
 	if output_node != null:
@@ -774,8 +784,9 @@ func spawn_pulses() -> void:
 
 func update_ui() -> void:
 	var error: float = abs(target_value - current_output)
+	update_hud_bars(error)
 
-	target_label.text = current_level["name"] + "   TARGET  " + str(snapped(target_value, 0.01))
+	target_label.text = current_level["name"] + "   DIFFICULTY " + current_difficulty
 
 	output_label.text = (
 		"OUTPUT  "
@@ -785,12 +796,10 @@ func update_ui() -> void:
 	)
 
 	moves_label.text = (
-		"MOVES  "
+		"MOVES "
 		+ str(moves_used)
 		+ "/"
 		+ str(max_moves)
-		+ "   DIFFICULTY "
-		+ current_difficulty
 		+ "   COMBO x"
 		+ str(combo)
 	)
@@ -804,6 +813,38 @@ func update_ui() -> void:
 		status_label.text = "BAD SIGNAL"
 	else:
 		status_label.text = "SEARCHING..."
+
+
+func update_hud_bars(error: float) -> void:
+	if loss_fill == null or instability_fill == null:
+		return
+
+	var screen_size: Vector2 = get_viewport().get_visible_rect().size
+
+	if top_hud_panel != null:
+		top_hud_panel.position = Vector2(screen_size.x * 0.5 - 520.0, 12.0)
+	if loss_panel != null:
+		loss_panel.position = Vector2(screen_size.x * 0.5 - 520.0, 78.0)
+	if instability_panel != null:
+		instability_panel.position = Vector2(screen_size.x - 92.0, 92.0)
+
+	var loss_ratio: float = clamp(error / max(initial_level_error, tolerance, 0.001), 0.0, 1.0)
+	var loss_color: Color = Color(0.0, 0.95, 0.45).lerp(Color(1.0, 0.1, 0.15), loss_ratio)
+	loss_fill.color = loss_color
+	loss_fill.size = Vector2(210.0 * loss_ratio, 12.0)
+
+	if loss_value_label != null:
+		loss_value_label.text = "LOSS " + str(snapped(error, 0.001))
+
+	var remaining_ratio: float = 1.0
+	if max_moves > 0:
+		remaining_ratio = clamp(float(max_moves - moves_used) / float(max_moves), 0.0, 1.0)
+
+	instability_fill.size = Vector2(16.0, 105.0 * remaining_ratio)
+	instability_fill.position = Vector2(26.0, 145.0 - instability_fill.size.y)
+
+	if instability_value_label != null:
+		instability_value_label.text = str(max(0, max_moves - moves_used)) + "/" + str(max_moves)
 
 
 func check_game_state() -> void:
@@ -945,22 +986,91 @@ func is_last_level() -> bool:
 
 
 func setup_main_hud_ui() -> void:
-	var hud_labels: Array[Label] = [target_label, output_label, moves_label, status_label]
-	var positions: Array[Vector2] = [
-		Vector2(20, 20),
-		Vector2(20, 55),
-		Vector2(20, 90),
-		Vector2(20, 130)
-	]
+	top_hud_panel = Panel.new()
+	top_hud_panel.name = "TopHudPanel"
+	top_hud_panel.size = Vector2(1040, 58)
+	top_hud_panel.z_index = 8
+	style_panel_dark(top_hud_panel)
+	ui_root.add_child(top_hud_panel)
 
-	for i in range(hud_labels.size()):
-		var label: Label = hud_labels[i]
-		label.position = positions[i]
-		label.size = Vector2(760, 32)
+	target_label.reparent(top_hud_panel)
+	output_label.reparent(top_hud_panel)
+	moves_label.reparent(top_hud_panel)
+	status_label.reparent(top_hud_panel)
+
+	target_label.position = Vector2(18, 8)
+	target_label.size = Vector2(330, 22)
+	output_label.position = Vector2(18, 31)
+	output_label.size = Vector2(330, 22)
+	moves_label.position = Vector2(370, 8)
+	moves_label.size = Vector2(300, 44)
+	status_label.position = Vector2(700, 8)
+	status_label.size = Vector2(320, 44)
+
+	for label in [target_label, output_label, moves_label, status_label]:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.add_theme_font_size_override("font_size", 22)
-		label.add_theme_color_override("font_color", Color.WHITE)
+		style_label_primary(label, 15)
+
+	loss_panel = Panel.new()
+	loss_panel.name = "LossPanel"
+	loss_panel.size = Vector2(315, 42)
+	loss_panel.z_index = 8
+	style_panel_dark(loss_panel)
+	ui_root.add_child(loss_panel)
+
+	loss_value_label = Label.new()
+	loss_value_label.position = Vector2(14, 10)
+	loss_value_label.size = Vector2(82, 22)
+	loss_value_label.text = "LOSS"
+	style_label_primary(loss_value_label, 14)
+	loss_panel.add_child(loss_value_label)
+
+	var loss_track := ColorRect.new()
+	loss_track.position = Vector2(92, 16)
+	loss_track.size = Vector2(210, 12)
+	loss_track.color = Color(0.22, 0.28, 0.48, 1.0)
+	loss_panel.add_child(loss_track)
+
+	loss_fill = ColorRect.new()
+	loss_fill.position = Vector2(92, 16)
+	loss_fill.size = Vector2(1, 12)
+	loss_fill.color = Color(0.0, 0.95, 0.45, 1.0)
+	loss_panel.add_child(loss_fill)
+
+	instability_panel = Panel.new()
+	instability_panel.name = "InstabilityPanel"
+	instability_panel.size = Vector2(68, 170)
+	instability_panel.z_index = 8
+	style_panel_dark(instability_panel)
+	ui_root.add_child(instability_panel)
+
+	var instability_title := Label.new()
+	instability_title.text = "INSTAB."
+	instability_title.position = Vector2(4, 10)
+	instability_title.size = Vector2(60, 20)
+	instability_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	style_label_primary(instability_title, 10)
+	instability_panel.add_child(instability_title)
+
+	var instability_track := ColorRect.new()
+	instability_track.position = Vector2(26, 40)
+	instability_track.size = Vector2(16, 105)
+	instability_track.color = Color(0.22, 0.28, 0.48, 1.0)
+	instability_panel.add_child(instability_track)
+
+	instability_fill = ColorRect.new()
+	instability_fill.position = Vector2(26, 40)
+	instability_fill.size = Vector2(16, 105)
+	instability_fill.color = Color(1.0, 0.82, 0.24, 1.0)
+	instability_panel.add_child(instability_fill)
+
+	instability_value_label = Label.new()
+	instability_value_label.position = Vector2(4, 145)
+	instability_value_label.size = Vector2(60, 22)
+	instability_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	style_label_primary(instability_value_label, 12)
+	instability_panel.add_child(instability_value_label)
 
 
 func setup_end_panel_ui() -> void:
@@ -1580,6 +1690,13 @@ func set_main_hud_visible(value: bool) -> void:
 	output_label.visible = value
 	moves_label.visible = value
 	status_label.visible = value
+
+	if top_hud_panel != null:
+		top_hud_panel.visible = value
+	if loss_panel != null:
+		loss_panel.visible = value
+	if instability_panel != null:
+		instability_panel.visible = value
 
 	if end_panel != null:
 		end_panel.visible = false
