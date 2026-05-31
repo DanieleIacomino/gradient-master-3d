@@ -595,7 +595,7 @@ func calculate_output_without_move() -> void:
 	status_label.text = current_level["name"] + " - ADJUST THE NETWORK"
 
 
-func update_output() -> void:
+func update_output(changed_node: Node3D = null) -> void:
 	if not game_started:
 		return
 
@@ -610,8 +610,10 @@ func update_output() -> void:
 
 	if delta_error > 0.0:
 		combo += 1
+		play_node_move_feedback(changed_node, true)
 	else:
 		combo = 0
+		play_node_move_feedback(changed_node, false)
 
 	best_error = min(best_error, current_error)
 	global_feedback = clamp(delta_error * 12.0, -1.0, 1.0)
@@ -625,6 +627,16 @@ func update_output() -> void:
 	update_ui()
 	print_network_debug("MOVE")
 	check_game_state()
+
+
+func play_node_move_feedback(changed_node: Node3D, is_good_move: bool) -> void:
+	if changed_node == null:
+		return
+
+	if is_good_move and changed_node.has_method("play_success_feedback"):
+		changed_node.play_success_feedback()
+	elif not is_good_move and changed_node.has_method("play_error_feedback"):
+		changed_node.play_error_feedback()
 
 
 func calculate_network_output() -> float:
