@@ -222,6 +222,9 @@ func update_crosshair_lock() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if should_ignore_gameplay_shortcuts():
+			return
+
 		if event.keycode == KEY_R:
 			reset_level()
 		elif event.keycode == KEY_ESCAPE:
@@ -237,11 +240,31 @@ func _input(event: InputEvent) -> void:
 				show_edit_panel()
 
 
+func should_ignore_gameplay_shortcuts() -> bool:
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+
+	if focus_owner != null:
+		return true
+
+	if tutorial_panel != null and tutorial_panel.visible:
+		return true
+
+	if edit_panel != null and edit_panel.visible:
+		return true
+
+	if end_panel != null and end_panel.visible:
+		return true
+
+	return false
+
+
 func set_ui_mode(enabled: bool) -> void:
 	ui_mode = enabled
 	if enabled:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
+		get_viewport().gui_release_focus()
+
 		if gameplay_camera_input_enabled:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		else:
