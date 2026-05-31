@@ -20,10 +20,10 @@ fog_light_color = Color(0.20392157, 0.0627451, 0.6784314, 1)
 fog_sun_scatter = 0.05
 fog_density = 0.05
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_7mycd"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_272bh"]
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_7mycd"]
-material = SubResource("ShaderMaterial_7mycd")
+material = SubResource("ShaderMaterial_272bh")
 
 [node name="main" type="Node3D" unique_id=1071783000]
 
