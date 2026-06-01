@@ -3,6 +3,7 @@ extends Node3D
 @export var mouse_sensitivity: float = 0.003
 @export var max_pitch_degrees: float = 70.0
 @export var ray_length: float = 100.0
+@export var camera_input_enabled: bool = false
 
 @onready var camera: Camera3D = $Camera3D
 
@@ -11,10 +12,13 @@ var yaw: float = 0.0
 var looked_node: Node = null
 
 func _ready() -> void:
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
+		if not camera_input_enabled:
+			return
+
 		yaw -= event.relative.x * mouse_sensitivity
 		pitch -= event.relative.y * mouse_sensitivity
 
@@ -28,6 +32,9 @@ func _input(event: InputEvent) -> void:
 		camera.rotation.x = pitch
 
 	if event is InputEventMouseButton and event.pressed:
+		if not camera_input_enabled:
+			return
+
 		print("Mouse click detected")
 
 		if looked_node != null:
@@ -43,12 +50,6 @@ func _input(event: InputEvent) -> void:
 			print("No node under crosshair")
 
 	if event is InputEventKey and event.pressed:
-		if event.keycode == KEY_ESCAPE:
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-
-		if event.keycode == KEY_ENTER:
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-
 		if looked_node != null:
 			if event.keycode == KEY_E:
 				looked_node.increase_weight()

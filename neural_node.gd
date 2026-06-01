@@ -1,6 +1,6 @@
 extends Node3D
 
-signal weight_changed
+signal weight_changed(changed_node)
 
 @export var weight: float = 0.0
 @export var secret_bias: float = 0.0
@@ -34,7 +34,7 @@ func increase_weight() -> void:
 
 	weight = clamp(weight + weight_step, min_weight, max_weight)
 	update_visual()
-	weight_changed.emit()
+	weight_changed.emit(self)
 
 
 func decrease_weight() -> void:
@@ -43,7 +43,64 @@ func decrease_weight() -> void:
 
 	weight = clamp(weight - weight_step, min_weight, max_weight)
 	update_visual()
-	weight_changed.emit()
+	weight_changed.emit(self)
+
+
+func play_success_feedback() -> void:
+	var effect := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.38
+	sphere.height = 0.76
+	effect.mesh = sphere
+	effect.scale = Vector3(0.2, 0.2, 0.2)
+	add_child(effect)
+
+	var material := StandardMaterial3D.new()
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(0.0, 1.0, 0.45, 0.55)
+	material.emission_enabled = true
+	material.emission = Color(0.0, 1.0, 0.35)
+	material.emission_energy_multiplier = 2.4
+	effect.material_override = material
+
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(effect, "scale", Vector3(1.75, 1.75, 1.75), 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(material, "albedo_color:a", 0.0, 0.34)
+	tween.finished.connect(effect.queue_free)
+
+
+func play_error_feedback() -> void:
+	var material := StandardMaterial3D.new()
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(1.0, 0.05, 0.0, 0.78)
+	material.emission_enabled = true
+	material.emission = Color(1.0, 0.08, 0.0)
+	material.emission_energy_multiplier = 3.0
+
+	for i in range(5):
+		var spark := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.06, 0.06, 0.55)
+		spark.mesh = box
+		spark.material_override = material
+		spark.position = Vector3(
+			randf_range(-0.32, 0.32),
+			randf_range(-0.32, 0.32),
+			randf_range(-0.32, 0.32)
+		)
+		spark.rotation = Vector3(
+			randf_range(-PI, PI),
+			randf_range(-PI, PI),
+			randf_range(-PI, PI)
+		)
+		add_child(spark)
+
+		var tween := create_tween()
+		tween.set_parallel(true)
+		tween.tween_property(spark, "position", spark.position * 1.9, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tween.tween_property(spark, "scale", Vector3(0.2, 0.2, 0.2), 0.18)
+		tween.finished.connect(spark.queue_free)
 
 
 func update_visual() -> void:

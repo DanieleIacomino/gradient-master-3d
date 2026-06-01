@@ -4,54 +4,174 @@ extends Node3D
 @export var connection_scene: PackedScene
 @export var pulse_scene: PackedScene
 
-@export var target_value: float = 0.75
-@export var tolerance: float = 0.05
-@export var max_moves: int = 14
-@export var min_initial_error: float = 0.18
+@export var debug_network := true
+@export var solver_search_max_depth: int = 30
+@export var gameplay_camera_input_enabled: bool = true
+@export var network_intro_enabled: bool = true
+@export var network_intro_duration: float = 1.2
+@export var network_intro_start_offset: Vector3 = Vector3(0, -3.0, 0)
+@export var network_intro_rotation_degrees: float = 18.0
+@export var network_float_enabled: bool = true
+@export var network_float_amplitude: float = 0.18
+@export var network_float_speed: float = 1.55
 
 @export var min_input_value: float = -2.0
 @export var max_input_value: float = 2.0
-@export var connection_weight_min_abs: float = 0.25
-@export var connection_weight_max_abs: float = 0.85
+
+const PRESETS_SAVE_PATH := "user://gradient_master_presets.json"
 
 @onready var ui_root: Control = $"../CanvasLayer/Control"
 @onready var target_label: Label = $"../CanvasLayer/Control/TargetLabel"
 @onready var output_label: Label = $"../CanvasLayer/Control/OutputLabel"
 @onready var moves_label: Label = $"../CanvasLayer/Control/MovesLabel"
 @onready var status_label: Label = $"../CanvasLayer/Control/StatusLabel"
+@onready var crosshair_label: Label = $"../CanvasLayer/Control/CrosshairLabel"
+@onready var player_node: Node = $"../Player"
 
-var end_panel: Control
+var level_configs: Array = [
+	{
+		"name": "LIVELLO 1 - TUTORIAL",
+		"input_count": 1,
+		"hidden_layers": [],
+		"output_count": 1,
+		"target_value": 0.60,
+		"max_moves": 6,
+		"tolerance": 0.06,
+		"input_values": [0.0],
+		"weights": [
+			[[1.0]]
+		],
+		"biases": [
+			[0.10]
+		]
+	},
+	{
+		"name": "LIVELLO 2",
+		"input_count": 2,
+		"hidden_layers": [],
+		"output_count": 1,
+		"target_value": 0.40,
+		"max_moves": 10,
+		"tolerance": 0.06,
+		"input_values": [0.0, 0.0],
+		"weights": [
+			[[0.8], [-0.5]]
+		],
+		"biases": [
+			[0.0]
+		]
+	},
+	{
+		"name": "LIVELLO 3",
+		"input_count": 3,
+		"hidden_layers": [2, 2],
+		"output_count": 1,
+		"target_value": 0.50,
+		"max_moves": 14,
+		"tolerance": 0.06,
+		"input_values": [0.0, 0.0, 0.0],
+		"weights": [
+			[[0.6, -0.4], [0.3, 0.5], [-0.5, 0.2]],
+			[[0.7, -0.3], [-0.2, 0.6]],
+			[[0.8], [-0.4]]
+		],
+		"biases": [
+			[0.10, -0.10],
+			[0.0, 0.05],
+			[0.0]
+		]
+	}
+]
+
+var end_panel: Panel
 var end_title: Label
 var end_text: Label
-var restart_button: Control
+var retry_button: Button
+var next_button: Button
+
+var top_hud_panel: Panel
+var loss_panel: Panel
+var loss_fill: ColorRect
+var loss_value_label: Label
+var instability_panel: Panel
+var instability_fill: ColorRect
+var instability_value_label: Label
 
 var tutorial_panel: Panel
 var tutorial_title: Label
 var tutorial_text: Label
-var easy_button: Button
-var medium_button: Button
-var hard_button: Button
-var input_suggestions: Array[float] = []
-var connection_feedbacks: Array[float] = []
+var level_buttons: Array[Button] = []
+var tutorial_difficulty_buttons: Array[Button] = []
+
+var edit_button: Button
+var solver_overlay: ColorRect
+var edit_panel: Panel
+var edit_scroll: ScrollContainer
+var edit_fields_container: VBoxContainer
+var edit_columns: HBoxContainer
+var edit_left_column: VBoxContainer
+var edit_middle_column: VBoxContainer
+var edit_right_column: VBoxContainer
+var edit_active_container: VBoxContainer
+var network_mockup_label: Label
+var solver_report_label: Label
+var solver_next_move_label: Label
+var edit_target_field: SpinBox
+var edit_tolerance_field: SpinBox
+var preset_name_field: LineEdit
+var preset_select: OptionButton
+var preset_status_label: Label
+var edit_input_fields: Array = []
+var edit_weight_fields: Array = []
+var edit_bias_fields: Array = []
+var edit_difficulty_buttons: Array[Button] = []
+var edit_value_change_locked: bool = false
+var level_presets: Dictionary = {}
+
 var game_started: bool = false
+var game_finished: bool = false
+var current_level_index: int = 0
+var current_level: Dictionary = {}
+var original_level_configs: Array = []
+var current_difficulty: String = "MEDIO"
+var minimum_solver_moves: int = -1
+var last_solver_result: Dictionary = {}
+var ui_mode: bool = true
+
+var ui_dark_bg := Color(0.05, 0.06, 0.10, 0.94)
+var ui_panel_bg := Color(0.10, 0.11, 0.18, 0.96)
+var ui_text := Color.WHITE
+var ui_text_secondary := Color(0.78, 0.82, 0.90)
+var ui_accent := Color(0.20, 0.90, 1.00)
+var ui_warning := Color(1.00, 0.70, 0.25)
 
 var input_nodes: Array[Node3D] = []
-var hidden_nodes: Array[Node3D] = []
+var hidden_layers: Array = []
+var output_nodes: Array[Node3D] = []
 var output_node: Node3D
 var connections: Array = []
+var layer_weights: Array = []
+var layer_biases: Array = []
+var last_layer_values: Array = []
+var connection_feedbacks: Array[float] = []
 
-var input_hidden_weights: Array = []
-var hidden_output_weights: Array = []
-
+var target_value: float = 0.75
+var tolerance: float = 0.05
+var max_moves: int = 14
 var current_output: float = 0.0
 var previous_error: float = 999.0
+var initial_level_error: float = 1.0
 var global_feedback: float = 0.0
 var moves_used: int = 0
-var game_finished: bool = false
 var combo: int = 0
 var best_error: float = 999.0
 var pulse_timer: float = 0.0
 var pulse_interval: float = 0.28
+var network_root: Node3D
+var network_base_position: Vector3 = Vector3.ZERO
+var network_float_time: float = 0.0
+var network_intro_finished: bool = false
+var network_intro_tween: Tween
 
 
 func _ready() -> void:
@@ -66,23 +186,27 @@ func _ready() -> void:
 		push_error("Manca Connection Scene nell'Inspector")
 		return
 
-	end_panel = get_node_or_null("../CanvasLayer/Control/EndPanel")
-	end_title = get_node_or_null("../CanvasLayer/Control/EndPanel/EndTitle")
-	end_text = get_node_or_null("../CanvasLayer/Control/EndPanel/EndText")
-	restart_button = get_node_or_null("../CanvasLayer/Control/EndPanel/RestartButton")
-
-	if restart_button != null and restart_button is Button:
-		restart_button.pressed.connect(reset_level)
-
+	original_level_configs = duplicate_nested_array(level_configs)
+	load_presets_from_disk()
+	setup_network_root()
+	setup_main_hud_ui()
 	setup_end_panel_ui()
-
-	randomize()
-	create_network()
+	setup_edit_ui()
 	create_tutorial_menu()
+	set_ui_mode(true)
 	show_tutorial_menu()
 
 
 func _process(delta: float) -> void:
+	update_crosshair_lock()
+
+	if network_float_enabled and network_intro_finished and game_started and not game_finished and network_root != null:
+		network_float_time += delta
+		network_root.position.y = (
+			network_base_position.y
+			+ sin(network_float_time * network_float_speed) * network_float_amplitude
+		)
+
 	if not game_started:
 		return
 
@@ -93,100 +217,317 @@ func _process(delta: float) -> void:
 		spawn_pulses()
 
 
+func update_crosshair_lock() -> void:
+	if crosshair_label == null or ui_mode or not game_started or game_finished:
+		return
+
+	if player_node != null and "looked_node" in player_node and player_node.looked_node != null:
+		crosshair_label.text = "+\nLOCK"
+		crosshair_label.modulate = ui_accent
+	else:
+		crosshair_label.text = "+\nAIM"
+		crosshair_label.modulate = ui_text_secondary
+
+
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if should_ignore_gameplay_shortcuts():
+			return
+
 		if event.keycode == KEY_R:
 			reset_level()
-
-		if event.keycode == KEY_ESCAPE:
+		elif event.keycode == KEY_ESCAPE:
 			show_tutorial_menu()
+		elif event.keycode == KEY_N and game_finished:
+			go_to_next_level()
+		elif event.keycode == KEY_F1:
+			print_level_solver_report()
+		elif event.keycode == KEY_M and game_started and not game_finished:
+			if edit_panel != null and edit_panel.visible:
+				hide_edit_panel()
+			else:
+				show_edit_panel()
+
+
+func should_ignore_gameplay_shortcuts() -> bool:
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+
+	if focus_owner != null:
+		return true
+
+	if tutorial_panel != null and tutorial_panel.visible:
+		return true
+
+	if edit_panel != null and edit_panel.visible:
+		return true
+
+	if end_panel != null and end_panel.visible:
+		return true
+
+	return false
+
+
+func set_ui_mode(enabled: bool) -> void:
+	ui_mode = enabled
+	if enabled:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		get_viewport().gui_release_focus()
+
+		if gameplay_camera_input_enabled:
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		else:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	if player_node != null and "camera_input_enabled" in player_node:
+		player_node.camera_input_enabled = (not enabled) and gameplay_camera_input_enabled
+
+	if crosshair_label != null:
+		crosshair_label.visible = game_started and not enabled and not game_finished
+		crosshair_label.text = "+\nLOCK"
+		crosshair_label.modulate = ui_accent
+
+
+func style_panel_dark(panel: Panel) -> void:
+	panel.modulate = Color.WHITE
+	panel.self_modulate = ui_panel_bg
+
+
+func style_label_primary(label: Label, font_size: int = 22) -> void:
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", ui_text)
+
+
+func style_label_secondary(label: Label, font_size: int = 18) -> void:
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", ui_text_secondary)
+
+
+func style_label_title(label: Label, font_size: int = 36) -> void:
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", ui_accent)
+
+
+func style_button(button: Button, font_size: int = 20) -> void:
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_color_override("font_color", Color.BLACK)
+	button.modulate = Color(0.90, 0.94, 1.0, 1.0)
+
+
+func style_input_field(control: Control, font_size: int = 18) -> void:
+	control.add_theme_font_size_override("font_size", font_size)
+	control.modulate = Color.WHITE
 
 
 func create_network() -> void:
-	var input_positions: Array[Vector3] = [
-		Vector3(-4, 1.7, 0),
-		Vector3(-4, 0, 0),
-		Vector3(-4, -1.7, 0)
-	]
+	setup_network_root()
+	clear_network()
 
-	var hidden_positions: Array[Vector3] = [
-		Vector3(0, 1.1, 0),
-		Vector3(0, -1.1, 0)
-	]
+	var input_count: int = int(current_level["input_count"])
+	var hidden_counts: Array = current_level["hidden_layers"]
+	var output_count: int = int(current_level["output_count"])
+	var all_layers: Array = []
 
-	for i in range(input_positions.size()):
+	input_nodes = create_node_layer(input_count, -4.0, "INPUT ", "input", true)
+	all_layers.append(input_nodes)
+
+	hidden_layers.clear()
+	for layer_index in range(hidden_counts.size()):
+		var x_position: float = get_hidden_layer_x(layer_index, hidden_counts.size())
+		var layer_nodes: Array[Node3D] = create_node_layer(
+			int(hidden_counts[layer_index]),
+			x_position,
+			"HIDDEN " + str(layer_index + 1) + ".",
+			"hidden",
+			false
+		)
+		hidden_layers.append(layer_nodes)
+		all_layers.append(layer_nodes)
+
+	output_nodes = create_node_layer(output_count, 4.0, "OUTPUT", "output", false)
+	output_node = output_nodes[0]
+	all_layers.append(output_nodes)
+
+	create_connections_for_layers(all_layers)
+	play_network_intro_animation()
+
+
+func clear_network() -> void:
+	for data in connections:
+		var connection: Node = data["connection"]
+		if is_instance_valid(connection):
+			connection.queue_free()
+
+	for node in input_nodes:
+		if is_instance_valid(node):
+			node.queue_free()
+
+	for layer in hidden_layers:
+		for node in layer:
+			if is_instance_valid(node):
+				node.queue_free()
+
+	for node in output_nodes:
+		if is_instance_valid(node):
+			node.queue_free()
+
+	input_nodes.clear()
+	hidden_layers.clear()
+	output_nodes.clear()
+	connections.clear()
+	output_node = null
+
+	if network_root != null:
+		for child in network_root.get_children():
+			if not child.is_queued_for_deletion():
+				child.queue_free()
+		network_root.position = network_base_position
+		network_root.rotation_degrees = Vector3.ZERO
+		network_intro_finished = false
+
+
+func setup_network_root() -> void:
+	if network_root != null and is_instance_valid(network_root):
+		return
+
+	network_root = get_node_or_null("NetworkRoot") as Node3D
+
+	if network_root == null:
+		network_root = Node3D.new()
+		network_root.name = "NetworkRoot"
+		add_child(network_root)
+
+	network_base_position = network_root.position
+
+
+func play_network_intro_animation() -> void:
+	if network_root == null:
+		return
+
+	if network_intro_tween != null and network_intro_tween.is_valid():
+		network_intro_tween.kill()
+
+	network_float_time = 0.0
+	network_intro_finished = false
+	network_root.visible = true
+	network_root.position = network_base_position
+	network_root.rotation_degrees = Vector3.ZERO
+
+	if not network_intro_enabled:
+		network_intro_finished = true
+		return
+
+	network_root.position = network_base_position + network_intro_start_offset
+	network_root.rotation_degrees = Vector3(0.0, network_intro_rotation_degrees, 0.0)
+
+	network_intro_tween = create_tween()
+	network_intro_tween.set_parallel(true)
+	network_intro_tween.tween_property(
+		network_root,
+		"position",
+		network_base_position,
+		network_intro_duration
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	network_intro_tween.tween_property(
+		network_root,
+		"rotation_degrees",
+		Vector3.ZERO,
+		network_intro_duration
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	network_intro_tween.finished.connect(func() -> void:
+		network_intro_finished = true
+	)
+
+
+func create_node_layer(
+	count: int,
+	x_position: float,
+	name_prefix: String,
+	node_type: String,
+	is_interactive: bool
+) -> Array[Node3D]:
+	var nodes: Array[Node3D] = []
+	var spacing: float = 1.7
+	var start_y: float = (float(count - 1) * spacing) * 0.5
+
+	for i in range(count):
 		var node: Node3D = neural_node_scene.instantiate()
-		add_child(node)
+		network_root.add_child(node)
 
-		node.position = input_positions[i]
-		node.node_name = "INPUT " + str(i + 1)
-		node.is_interactive = true
-		node.node_type = "input"
+		node.position = Vector3(x_position, start_y - float(i) * spacing, 0.0)
+		node.node_name = name_prefix + str(i + 1)
+		if node_type == "output":
+			node.node_name = "OUTPUT"
+
+		node.is_interactive = is_interactive
+		node.node_type = node_type
 		node.weight = 0.0
 		node.secret_bias = 0.0
 
 		if "weight_step" in node:
-			node.weight_step = 0.75
+			node.weight_step = 0.5
 		if "min_weight" in node:
 			node.min_weight = min_input_value
 		if "max_weight" in node:
 			node.max_weight = max_input_value
 
-		node.weight_changed.connect(update_output)
+		if is_interactive:
+			node.weight_changed.connect(update_output)
+
 		node.update_visual()
+		nodes.append(node)
 
-		input_nodes.append(node)
-
-	for i in range(hidden_positions.size()):
-		var node: Node3D = neural_node_scene.instantiate()
-		add_child(node)
-
-		node.position = hidden_positions[i]
-		node.node_name = "HIDDEN " + str(i + 1)
-		node.is_interactive = false
-		node.node_type = "hidden"
-		node.weight = 0.0
-		node.secret_bias = randf_range(-0.25, 0.25)
-		node.update_visual()
-
-		hidden_nodes.append(node)
-
-	output_node = neural_node_scene.instantiate()
-	add_child(output_node)
-
-	output_node.position = Vector3(4, 0, 0)
-	output_node.node_name = "OUTPUT"
-	output_node.is_interactive = false
-	output_node.node_type = "output"
-	output_node.weight = 0.0
-	output_node.secret_bias = randf_range(-0.25, 0.25)
-	output_node.update_visual()
-
-	create_connections()
+	return nodes
 
 
-func create_connections() -> void:
-	for input_node in input_nodes:
-		for hidden_node in hidden_nodes:
-			add_connection(input_node, hidden_node)
+func get_hidden_layer_x(layer_index: int, total_hidden_layers: int) -> float:
+	if total_hidden_layers <= 1:
+		return 0.0
 
-	for hidden_node in hidden_nodes:
-		add_connection(hidden_node, output_node)
+	var first_x: float = -1.3
+	var last_x: float = 1.3
+	var t: float = float(layer_index) / float(total_hidden_layers - 1)
+	return lerp(first_x, last_x, t)
 
 
-func add_connection(from_node: Node3D, to_node: Node3D) -> void:
+func create_connections_for_layers(all_layers: Array) -> void:
+	for layer_index in range(all_layers.size() - 1):
+		var from_layer: Array = all_layers[layer_index]
+		var to_layer: Array = all_layers[layer_index + 1]
+
+		for from_index in range(from_layer.size()):
+			for to_index in range(to_layer.size()):
+				add_connection(from_layer[from_index], to_layer[to_index], layer_index, from_index, to_index)
+
+
+func add_connection(
+	from_node: Node3D,
+	to_node: Node3D,
+	layer_index: int,
+	from_index: int,
+	to_index: int
+) -> void:
 	var connection: Node3D = connection_scene.instantiate()
-	add_child(connection)
+	network_root.add_child(connection)
 	connection.setup_connection(from_node.position, to_node.position)
 
 	connections.append({
 		"from": from_node,
 		"to": to_node,
-		"connection": connection
+		"connection": connection,
+		"layer_index": layer_index,
+		"from_index": from_index,
+		"to_index": to_index
 	})
 
 
 func setup_new_level() -> void:
+	current_level = level_configs[current_level_index]
+	target_value = float(current_level["target_value"])
+	tolerance = float(current_level["tolerance"])
+	layer_weights = duplicate_nested_array(current_level["weights"])
+	layer_biases = duplicate_nested_array(current_level["biases"])
+
 	moves_used = 0
 	game_finished = false
 	global_feedback = 0.0
@@ -198,129 +539,73 @@ func setup_new_level() -> void:
 	if end_panel != null:
 		end_panel.visible = false
 
-	for node in input_nodes:
-		node.weight = randf_range(-0.5, 0.5)
-		node.secret_bias = 0.0
-		node.update_visual()
-
-	for node in hidden_nodes:
-		node.secret_bias = randf_range(-0.25, 0.25)
-
-	if output_node != null:
-		output_node.secret_bias = randf_range(-0.25, 0.25)
-
-	randomize_network_weights()
-
-	current_output = calculate_network_output()
-	generate_reachable_target()
+	create_network()
+	apply_initial_input_values()
 	calculate_output_without_move()
+	apply_difficulty_from_solver()
+	update_ui()
+	print_network_debug("START LEVEL")
+
+	if debug_network:
+		print_level_solver_report()
 
 
-func random_connection_weight() -> float:
-	var sign_value: float = 1.0
+func duplicate_nested_array(value: Variant) -> Array:
+	var result: Array = []
 
-	if randf() < 0.5:
-		sign_value = -1.0
+	for item in value:
+		if item is Array:
+			result.append(duplicate_nested_array(item))
+		elif item is Dictionary:
+			result.append(duplicate_nested_dictionary(item))
+		else:
+			result.append(item)
 
-	var magnitude: float = randf_range(connection_weight_min_abs, connection_weight_max_abs)
-
-	return sign_value * magnitude
-
-
-func randomize_network_weights() -> void:
-	input_hidden_weights.clear()
-	hidden_output_weights.clear()
-
-	for i in range(input_nodes.size()):
-		var row: Array[float] = []
-
-		for h in range(hidden_nodes.size()):
-			row.append(random_connection_weight())
-
-		input_hidden_weights.append(row)
-
-	for h in range(hidden_nodes.size()):
-		hidden_output_weights.append(random_connection_weight())
+	return result
 
 
-func calculate_network_output() -> float:
-	var hidden_outputs: Array[float] = []
+func duplicate_nested_dictionary(value: Dictionary) -> Dictionary:
+	var result := {}
 
-	if input_hidden_weights.size() != input_nodes.size():
-		randomize_network_weights()
+	for key in value.keys():
+		var item: Variant = value[key]
 
-	for h in range(hidden_nodes.size()):
-		var hidden_node: Node3D = hidden_nodes[h]
-		var hidden_sum: float = float(hidden_node.secret_bias)
+		if item is Array:
+			result[key] = duplicate_nested_array(item)
+		elif item is Dictionary:
+			result[key] = duplicate_nested_dictionary(item)
+		else:
+			result[key] = item
 
-		for i in range(input_nodes.size()):
-			var input_node: Node3D = input_nodes[i]
-			var input_value: float = float(input_node.get_effective_value())
-			var connection_weight: float = float(input_hidden_weights[i][h])
-
-			hidden_sum += input_value * connection_weight
-
-		var hidden_output: float = sigmoid(hidden_sum)
-
-		hidden_node.weight = hidden_output
-		hidden_node.update_visual()
-		hidden_outputs.append(hidden_output)
-
-	var output_sum: float = float(output_node.secret_bias)
-
-	for h in range(hidden_outputs.size()):
-		var hidden_value: float = hidden_outputs[h]
-		var connection_weight: float = float(hidden_output_weights[h])
-
-		output_sum += hidden_value * connection_weight
-
-	return sigmoid(output_sum)
+	return result
 
 
-func generate_reachable_target() -> void:
-	var original_weights: Array[float] = []
-
-	for node in input_nodes:
-		original_weights.append(node.weight)
-
-	var possible_targets: Array[float] = []
-
-	for attempt in range(120):
-		for node in input_nodes:
-			node.weight = randf_range(min_input_value, max_input_value)
-
-		var possible_output: float = calculate_network_output()
-
-		if abs(possible_output - current_output) >= min_initial_error:
-			possible_targets.append(possible_output)
+func apply_initial_input_values() -> void:
+	var input_values: Array = current_level["input_values"]
 
 	for i in range(input_nodes.size()):
-		input_nodes[i].weight = original_weights[i]
+		input_nodes[i].weight = float(input_values[i])
+		input_nodes[i].secret_bias = 0.0
 		input_nodes[i].update_visual()
-
-	current_output = calculate_network_output()
-
-	if possible_targets.size() > 0:
-		target_value = possible_targets.pick_random()
-	else:
-		target_value = clamp(current_output + randf_range(-0.22, 0.22), 0.1, 0.9)
 
 
 func calculate_output_without_move() -> void:
 	current_output = calculate_network_output()
 	previous_error = abs(target_value - current_output)
+	initial_level_error = max(previous_error, tolerance, 0.001)
 	best_error = previous_error
 
-	output_node.weight = current_output
-	output_node.update_visual()
+	if output_node != null:
+		output_node.weight = current_output
+		output_node.update_visual()
 
 	update_connections_feedback()
 	update_ui()
 
-	status_label.text = "ADJUST THE NETWORK"
+	status_label.text = current_level["name"] + " - ADJUST THE NETWORK"
 
 
-func update_output() -> void:
+func update_output(changed_node: Node3D = null) -> void:
 	if not game_started:
 		return
 
@@ -335,19 +620,108 @@ func update_output() -> void:
 
 	if delta_error > 0.0:
 		combo += 1
+		play_node_move_feedback(changed_node, true)
 	else:
 		combo = 0
+		play_node_move_feedback(changed_node, false)
 
 	best_error = min(best_error, current_error)
-	global_feedback = clamp(delta_error * 24.0, -1.0, 1.0)
+	global_feedback = clamp(delta_error * 12.0, -1.0, 1.0)
 	previous_error = current_error
 
-	output_node.weight = current_output
-	output_node.update_visual()
+	if output_node != null:
+		output_node.weight = current_output
+		output_node.update_visual()
 
 	update_connections_feedback()
 	update_ui()
+	print_network_debug("MOVE")
 	check_game_state()
+
+
+func play_node_move_feedback(changed_node: Node3D, is_good_move: bool) -> void:
+	if changed_node == null:
+		return
+
+	if is_good_move and changed_node.has_method("play_success_feedback"):
+		changed_node.play_success_feedback()
+	elif not is_good_move and changed_node.has_method("play_error_feedback"):
+		changed_node.play_error_feedback()
+
+
+func calculate_network_output() -> float:
+	var values: Array[float] = []
+	last_layer_values.clear()
+
+	for node in input_nodes:
+		values.append(float(node.get_effective_value()))
+
+	last_layer_values.append(values.duplicate())
+
+	for layer_index in range(layer_weights.size()):
+		var next_values: Array[float] = []
+		var weights: Array = layer_weights[layer_index]
+		var biases: Array = layer_biases[layer_index]
+		var output_count: int = biases.size()
+
+		for to_index in range(output_count):
+			var sum_value: float = float(biases[to_index])
+
+			for from_index in range(values.size()):
+				sum_value += float(values[from_index]) * float(weights[from_index][to_index])
+
+			next_values.append(activation(sum_value))
+
+		values = next_values
+		last_layer_values.append(values.duplicate())
+		update_calculated_layer_visuals(layer_index, values)
+
+	return float(values[0])
+
+
+func calculate_network_output_for_inputs(input_values: Array[float]) -> float:
+	# Versione pura del calcolo rete: non legge o modifica nodi della scena.
+	var values: Array[float] = typed_float_array(input_values)
+
+	for layer_index in range(layer_weights.size()):
+		var next_values: Array[float] = []
+		var weights: Array = layer_weights[layer_index]
+		var biases: Array = layer_biases[layer_index]
+		var output_count: int = biases.size()
+
+		for to_index in range(output_count):
+			var sum_value: float = float(biases[to_index])
+
+			for from_index in range(values.size()):
+				sum_value += float(values[from_index]) * float(weights[from_index][to_index])
+
+			next_values.append(activation(sum_value))
+
+		values = next_values
+
+	if values.is_empty():
+		return 0.0
+
+	return float(values[0])
+
+
+func update_calculated_layer_visuals(layer_index: int, values: Array[float]) -> void:
+	var visual_layers: Array = hidden_layers.duplicate()
+	visual_layers.append(output_nodes)
+
+	if layer_index >= visual_layers.size():
+		return
+
+	var nodes: Array = visual_layers[layer_index]
+
+	for i in range(min(nodes.size(), values.size())):
+		nodes[i].weight = values[i]
+		nodes[i].update_visual()
+
+
+func activation(value: float) -> float:
+	# Activation lineare prevedibile: limita ogni output tra 0 e 1.
+	return clamp(value, 0.0, 1.0)
 
 
 func update_connections_feedback() -> void:
@@ -362,13 +736,44 @@ func update_connections_feedback() -> void:
 
 		connection.set_feedback(feedback)
 
+
+func calculate_individual_connection_feedbacks() -> void:
+	connection_feedbacks.clear()
+
+	var error_direction: float = sign(target_value - current_output)
+	if abs(target_value - current_output) < 0.001:
+		error_direction = 0.0
+
+	var raw_values: Array[float] = []
+
+	for data in connections:
+		var layer_index: int = int(data["layer_index"])
+		var from_index: int = int(data["from_index"])
+		var to_index: int = int(data["to_index"])
+		var from_value: float = 0.0
+		var connection_weight: float = float(layer_weights[layer_index][from_index][to_index])
+
+		if layer_index < last_layer_values.size():
+			from_value = float(last_layer_values[layer_index][from_index])
+
+		raw_values.append(error_direction * from_value * connection_weight)
+
+	var max_abs: float = 0.001
+
+	for value in raw_values:
+		max_abs = max(max_abs, abs(value))
+
+	for value in raw_values:
+		connection_feedbacks.append(clamp(value / max_abs, -1.0, 1.0))
+
+
 func spawn_pulses() -> void:
 	if pulse_scene == null:
 		return
 
 	for data in connections:
 		var pulse: Node3D = pulse_scene.instantiate()
-		add_child(pulse)
+		network_root.add_child(pulse)
 
 		pulse.setup_pulse(
 			data["from"].position,
@@ -379,8 +784,9 @@ func spawn_pulses() -> void:
 
 func update_ui() -> void:
 	var error: float = abs(target_value - current_output)
+	update_hud_bars(error)
 
-	target_label.text = "TARGET  " + str(snapped(target_value, 0.01))
+	target_label.text = current_level["name"] + "   DIFFICULTY " + current_difficulty
 
 	output_label.text = (
 		"OUTPUT  "
@@ -390,7 +796,7 @@ func update_ui() -> void:
 	)
 
 	moves_label.text = (
-		"MOVES  "
+		"MOVES "
 		+ str(moves_used)
 		+ "/"
 		+ str(max_moves)
@@ -409,107 +815,764 @@ func update_ui() -> void:
 		status_label.text = "SEARCHING..."
 
 
+func update_hud_bars(error: float) -> void:
+	if loss_fill == null or instability_fill == null:
+		return
+
+	var screen_size: Vector2 = get_viewport().get_visible_rect().size
+
+	if top_hud_panel != null:
+		top_hud_panel.position = Vector2(screen_size.x * 0.5 - 520.0, 12.0)
+	if loss_panel != null:
+		loss_panel.position = Vector2(screen_size.x * 0.5 - 520.0, 78.0)
+	if instability_panel != null:
+		instability_panel.position = Vector2(screen_size.x - 92.0, 92.0)
+
+	var loss_ratio: float = clamp(error / max(initial_level_error, tolerance, 0.001), 0.0, 1.0)
+	var loss_color: Color = Color(0.0, 0.95, 0.45).lerp(Color(1.0, 0.1, 0.15), loss_ratio)
+	loss_fill.color = loss_color
+	loss_fill.size = Vector2(210.0 * loss_ratio, 12.0)
+
+	if loss_value_label != null:
+		loss_value_label.text = "LOSS " + str(snapped(error, 0.001))
+
+	var remaining_ratio: float = 1.0
+	if max_moves > 0:
+		remaining_ratio = clamp(float(max_moves - moves_used) / float(max_moves), 0.0, 1.0)
+
+	instability_fill.size = Vector2(16.0, 105.0 * remaining_ratio)
+	instability_fill.position = Vector2(26.0, 145.0 - instability_fill.size.y)
+
+	if instability_value_label != null:
+		instability_value_label.text = str(max(0, max_moves - moves_used)) + "/" + str(max_moves)
+
+
 func check_game_state() -> void:
 	var error: float = abs(target_value - current_output)
 
 	if error <= tolerance:
-		game_finished = true
-		status_label.text = "HAI VINTO!"
-
-		var stars: String = get_star_rating()
-
-		if end_title != null:
-			end_title.text = "HAI VINTO!"
-
-		if end_text != null:
-			end_text.text = "Sistema sincronizzato.\n" + stars + "\nMosse usate: " + str(moves_used)
-
-		show_end_panel()
-
-		global_feedback = 1.0
-		update_connections_feedback()
-
+		finish_level(true)
 	elif moves_used >= max_moves:
-		game_finished = true
-		status_label.text = "HAI PERSO"
-
-		if end_title != null:
-			end_title.text = "HAI PERSO"
-
-		if end_text != null:
-			end_text.text = "La rete non è sincronizzata.\nRitenta e trova il segnale giusto."
-
-		show_end_panel()
-
-		global_feedback = -1.0
-		update_connections_feedback()
+		finish_level(false)
 
 
-func get_star_rating() -> String:
-	if moves_used <= 7:
-		return "★★★"
-	elif moves_used <= 11:
-		return "★★"
+func finish_level(won: bool) -> void:
+	game_finished = true
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	hide_edit_panel()
+	if edit_button != null:
+		edit_button.visible = false
+
+	var rating: String = get_rating_text()
+	var error: float = abs(target_value - current_output)
+	var minimum_text: String = get_minimum_solver_text()
+
+	if won:
+		status_label.text = "HAI VINTO!"
+		end_title.text = "HAI VINTO!"
+		if is_last_level():
+			end_text.text = (
+				"Fine gioco: tutti i livelli completati.\n"
+				+ rating
+				+ "\nMosse usate: "
+				+ str(moves_used)
+				+ "\nMinimo teorico: "
+				+ minimum_text
+				+ "\nDifficolta: "
+				+ current_difficulty
+				+ "\nMax mosse: "
+				+ str(max_moves)
+			)
+			next_button.text = "MENU"
+		else:
+			end_text.text = (
+				"Sistema sincronizzato.\n"
+				+ rating
+				+ "\nMosse usate: "
+				+ str(moves_used)
+				+ "\nMinimo teorico: "
+				+ minimum_text
+				+ "\nDifficolta: "
+				+ current_difficulty
+				+ "\nMax mosse: "
+				+ str(max_moves)
+			)
+			next_button.text = "PROSSIMO"
+
+		next_button.visible = true
+		global_feedback = 1.0
 	else:
-		return "★"
+		status_label.text = "HAI PERSO"
+		end_title.text = "HAI PERSO"
+		end_text.text = (
+			"Riprova lo stesso livello.\n"
+			+ rating
+			+ "\nMosse usate: "
+			+ str(moves_used)
+			+ "/"
+			+ str(max_moves)
+			+ "\nMinimo teorico: "
+			+ minimum_text
+			+ "\nDifficolta: "
+			+ current_difficulty
+			+ "\nErrore finale: "
+			+ str(snapped(error, 0.01))
+		)
+		next_button.visible = false
+		global_feedback = -1.0
+
+	retry_button.text = "RIPROVA"
+	retry_button.visible = true
+	update_connections_feedback()
+	show_end_panel()
+	print_network_debug("END LEVEL")
+
+
+func get_rating_text() -> String:
+	var stars: int = get_star_rating()
+	if minimum_solver_moves < 0:
+		return "Rating: " + str(stars) + "/3 stelle (minimo non disponibile)"
+
+	return "Rating: " + str(stars) + "/3 stelle"
+
+
+func get_star_rating() -> int:
+	var current_error: float = abs(target_value - current_output)
+
+	if current_error > tolerance:
+		return 0
+
+	var minimum_moves: int = minimum_solver_moves
+
+	if minimum_moves < 0:
+		if moves_used <= max(1, int(max_moves * 0.45)):
+			return 3
+		if moves_used <= max(2, int(max_moves * 0.75)):
+			return 2
+		return 1
+
+	if moves_used <= minimum_moves:
+		return 3
+
+	if moves_used <= minimum_moves + 2:
+		return 2
+
+	return 1
+
+
+func get_minimum_solver_moves() -> int:
+	if minimum_solver_moves >= 0:
+		return minimum_solver_moves
+
+	var solution: Dictionary = find_best_solution_for_current_level()
+
+	if bool(solution["found"]):
+		minimum_solver_moves = int(solution["moves"])
+		last_solver_result = solution
+		return minimum_solver_moves
+
+	return -1
+
+
+func get_minimum_solver_text() -> String:
+	if minimum_solver_moves < 0:
+		return "non disponibile"
+
+	return str(minimum_solver_moves)
+
+
+func is_last_level() -> bool:
+	return current_level_index >= level_configs.size() - 1
+
+
+func setup_main_hud_ui() -> void:
+	top_hud_panel = Panel.new()
+	top_hud_panel.name = "TopHudPanel"
+	top_hud_panel.size = Vector2(1040, 58)
+	top_hud_panel.z_index = 8
+	style_panel_dark(top_hud_panel)
+	ui_root.add_child(top_hud_panel)
+
+	target_label.reparent(top_hud_panel)
+	output_label.reparent(top_hud_panel)
+	moves_label.reparent(top_hud_panel)
+	status_label.reparent(top_hud_panel)
+
+	target_label.position = Vector2(18, 8)
+	target_label.size = Vector2(330, 22)
+	output_label.position = Vector2(18, 31)
+	output_label.size = Vector2(330, 22)
+	moves_label.position = Vector2(370, 8)
+	moves_label.size = Vector2(300, 44)
+	status_label.position = Vector2(700, 8)
+	status_label.size = Vector2(320, 44)
+
+	for label in [target_label, output_label, moves_label, status_label]:
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		style_label_primary(label, 15)
+
+	loss_panel = Panel.new()
+	loss_panel.name = "LossPanel"
+	loss_panel.size = Vector2(315, 42)
+	loss_panel.z_index = 8
+	style_panel_dark(loss_panel)
+	ui_root.add_child(loss_panel)
+
+	loss_value_label = Label.new()
+	loss_value_label.position = Vector2(14, 10)
+	loss_value_label.size = Vector2(82, 22)
+	loss_value_label.text = "LOSS"
+	style_label_primary(loss_value_label, 14)
+	loss_panel.add_child(loss_value_label)
+
+	var loss_track := ColorRect.new()
+	loss_track.position = Vector2(92, 16)
+	loss_track.size = Vector2(210, 12)
+	loss_track.color = Color(0.22, 0.28, 0.48, 1.0)
+	loss_panel.add_child(loss_track)
+
+	loss_fill = ColorRect.new()
+	loss_fill.position = Vector2(92, 16)
+	loss_fill.size = Vector2(1, 12)
+	loss_fill.color = Color(0.0, 0.95, 0.45, 1.0)
+	loss_panel.add_child(loss_fill)
+
+	instability_panel = Panel.new()
+	instability_panel.name = "InstabilityPanel"
+	instability_panel.size = Vector2(68, 170)
+	instability_panel.z_index = 8
+	style_panel_dark(instability_panel)
+	ui_root.add_child(instability_panel)
+
+	var instability_title := Label.new()
+	instability_title.text = "INSTAB."
+	instability_title.position = Vector2(4, 10)
+	instability_title.size = Vector2(60, 20)
+	instability_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	style_label_primary(instability_title, 10)
+	instability_panel.add_child(instability_title)
+
+	var instability_track := ColorRect.new()
+	instability_track.position = Vector2(26, 40)
+	instability_track.size = Vector2(16, 105)
+	instability_track.color = Color(0.22, 0.28, 0.48, 1.0)
+	instability_panel.add_child(instability_track)
+
+	instability_fill = ColorRect.new()
+	instability_fill.position = Vector2(26, 40)
+	instability_fill.size = Vector2(16, 105)
+	instability_fill.color = Color(1.0, 0.82, 0.24, 1.0)
+	instability_panel.add_child(instability_fill)
+
+	instability_value_label = Label.new()
+	instability_value_label.position = Vector2(4, 145)
+	instability_value_label.size = Vector2(60, 22)
+	instability_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	style_label_primary(instability_value_label, 12)
+	instability_panel.add_child(instability_value_label)
 
 
 func setup_end_panel_ui() -> void:
+	end_panel = get_node_or_null("../CanvasLayer/Control/EndPanel") as Panel
+
+	if end_panel == null:
+		end_panel = Panel.new()
+		end_panel.name = "EndPanel"
+		ui_root.add_child(end_panel)
+
+	end_panel.z_index = 20
+	end_panel.visible = false
+	end_panel.size = Vector2(620, 470)
+	style_panel_dark(end_panel)
+
+	end_title = get_or_create_label(end_panel, "EndTitle")
+	end_text = get_or_create_label(end_panel, "EndText")
+	retry_button = get_or_create_button(end_panel, "RetryButton")
+	next_button = get_or_create_button(end_panel, "NextButton")
+	var quit_button := get_or_create_button(end_panel, "QuitButton")
+
+	end_title.position = Vector2(0, 35)
+	end_title.size = Vector2(620, 75)
+	end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	end_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	style_label_title(end_title, 56)
+
+	end_text.position = Vector2(35, 120)
+	end_text.size = Vector2(550, 230)
+	end_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	end_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	style_label_primary(end_text, 25)
+
+	retry_button.position = Vector2(45, 380)
+	retry_button.size = Vector2(165, 58)
+	style_button(retry_button, 23)
+	retry_button.pressed.connect(reset_level)
+
+	next_button.position = Vector2(228, 380)
+	next_button.size = Vector2(165, 58)
+	style_button(next_button, 23)
+	next_button.pressed.connect(go_to_next_level)
+
+	quit_button.text = "ESCI"
+	quit_button.position = Vector2(410, 380)
+	quit_button.size = Vector2(165, 58)
+	style_button(quit_button, 23)
+	quit_button.pressed.connect(quit_game)
+
+	center_end_panel()
+
+
+func get_or_create_label(parent: Control, node_name: String) -> Label:
+	var label: Label = parent.get_node_or_null(node_name) as Label
+
+	if label == null:
+		label = Label.new()
+		label.name = node_name
+		parent.add_child(label)
+
+	return label
+
+
+func get_or_create_button(parent: Control, node_name: String) -> Button:
+	var button: Button = parent.get_node_or_null(node_name) as Button
+
+	if button == null:
+		button = Button.new()
+		button.name = node_name
+		parent.add_child(button)
+
+	return button
+
+
+func center_end_panel() -> void:
 	if end_panel == null:
 		return
 
 	var screen_size: Vector2 = get_viewport().get_visible_rect().size
-
-	end_panel.visible = false
-	end_panel.size = Vector2(620, 330)
 	end_panel.position = screen_size * 0.5 - end_panel.size * 0.5
-	end_panel.scale = Vector2.ONE
-	end_panel.modulate = Color(0.12, 0.02, 0.35, 0.92)
-
-	if end_title != null:
-		end_title.position = Vector2(0, 35)
-		end_title.size = Vector2(620, 75)
-		end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		end_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		end_title.add_theme_font_size_override("font_size", 56)
-		end_title.add_theme_color_override("font_color", Color(0.2, 1.0, 0.8))
-
-	if end_text != null:
-		end_text.position = Vector2(35, 120)
-		end_text.size = Vector2(550, 100)
-		end_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		end_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		end_text.add_theme_font_size_override("font_size", 26)
-		end_text.add_theme_color_override("font_color", Color.WHITE)
-
-	if restart_button != null:
-		restart_button.position = Vector2(200, 245)
-		restart_button.size = Vector2(220, 58)
-		restart_button.visible = true
-
-		if restart_button is Button:
-			restart_button.text = "RICOMINCIA"
-			restart_button.add_theme_font_size_override("font_size", 24)
 
 
 func show_end_panel() -> void:
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-
-	if end_panel == null:
-		return
-
-	var screen_size: Vector2 = get_viewport().get_visible_rect().size
-
-	end_panel.size = Vector2(620, 330)
-	end_panel.position = screen_size * 0.5 - end_panel.size * 0.5
+	set_ui_mode(true)
+	center_end_panel()
 	end_panel.visible = true
 	end_panel.scale = Vector2(0.75, 0.75)
-	end_panel.modulate = Color(0.12, 0.02, 0.35, 0.0)
+	end_panel.modulate = Color.WHITE
+	end_panel.self_modulate = Color(ui_panel_bg.r, ui_panel_bg.g, ui_panel_bg.b, 0.0)
 
 	var tween := create_tween()
 	tween.set_parallel(true)
 	tween.tween_property(end_panel, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_property(end_panel, "modulate:a", 0.92, 0.25)
+	tween.tween_property(end_panel, "self_modulate:a", ui_panel_bg.a, 0.25)
+
+
+func setup_edit_ui() -> void:
+	edit_button = Button.new()
+	edit_button.name = "EditButton"
+	edit_button.text = "MODIFICA"
+	edit_button.position = Vector2(1060, 20)
+	edit_button.size = Vector2(180, 52)
+	edit_button.z_index = 15
+	edit_button.visible = false
+	style_button(edit_button, 20)
+	edit_button.pressed.connect(show_edit_panel)
+	ui_root.add_child(edit_button)
+
+	solver_overlay = ColorRect.new()
+	solver_overlay.name = "SolverOverlay"
+	solver_overlay.color = Color(0.0, 0.0, 0.0, 0.55)
+	solver_overlay.z_index = 29
+	solver_overlay.visible = false
+	solver_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui_root.add_child(solver_overlay)
+
+	edit_panel = Panel.new()
+	edit_panel.name = "EditSolverPanel"
+	edit_panel.z_index = 30
+	edit_panel.visible = false
+	style_panel_dark(edit_panel)
+	ui_root.add_child(edit_panel)
+
+	var title := Label.new()
+	title.name = "EditTitle"
+	title.text = "MODIFICA PESI E BIAS"
+	title.position = Vector2(0, 16)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	style_label_title(title, 30)
+	edit_panel.add_child(title)
+
+	edit_scroll = ScrollContainer.new()
+	edit_panel.add_child(edit_scroll)
+
+	edit_columns = HBoxContainer.new()
+	edit_columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edit_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	edit_scroll.add_child(edit_columns)
+
+	edit_left_column = VBoxContainer.new()
+	edit_middle_column = VBoxContainer.new()
+	edit_right_column = VBoxContainer.new()
+
+	for column in [edit_left_column, edit_middle_column, edit_right_column]:
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		edit_columns.add_child(column)
+
+	edit_fields_container = edit_left_column
+
+	var apply_button := Button.new()
+	apply_button.name = "ApplyButton"
+	apply_button.text = "APPLICA"
+	style_button(apply_button, 20)
+	apply_button.pressed.connect(apply_edit_values)
+	edit_panel.add_child(apply_button)
+
+	var reset_button := Button.new()
+	reset_button.name = "ResetButton"
+	reset_button.text = "RESET CONFIG LIVELLO"
+	style_button(reset_button, 20)
+	reset_button.pressed.connect(reset_current_level_config_to_original)
+	edit_panel.add_child(reset_button)
+
+	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.text = "CHIUDI"
+	style_button(close_button, 20)
+	close_button.pressed.connect(hide_edit_panel)
+	edit_panel.add_child(close_button)
+
+	var menu_button := Button.new()
+	menu_button.name = "MenuButton"
+	menu_button.text = "MENU"
+	style_button(menu_button, 20)
+	menu_button.pressed.connect(show_tutorial_menu)
+	edit_panel.add_child(menu_button)
+
+	var quit_button := Button.new()
+	quit_button.name = "QuitButton"
+	quit_button.text = "ESCI GIOCO"
+	style_button(quit_button, 20)
+	quit_button.pressed.connect(quit_game)
+	edit_panel.add_child(quit_button)
+
+	center_edit_panel()
+
+
+func setup_fullscreen_solver_ui() -> void:
+	if edit_panel == null:
+		setup_edit_ui()
+
+
+func center_edit_panel() -> void:
+	if edit_panel == null:
+		return
+
+	var screen_size: Vector2 = get_viewport().get_visible_rect().size
+	if solver_overlay != null:
+		solver_overlay.position = Vector2.ZERO
+		solver_overlay.size = screen_size
+
+	edit_panel.size = Vector2(screen_size.x * 0.92, screen_size.y * 0.88)
+	edit_panel.position = screen_size * 0.5 - edit_panel.size * 0.5
+
+	var title: Label = edit_panel.get_node_or_null("EditTitle") as Label
+	if title != null:
+		title.size = Vector2(edit_panel.size.x, 48)
+
+	edit_scroll.position = Vector2(24, 78)
+	edit_scroll.size = Vector2(edit_panel.size.x - 48, edit_panel.size.y - 150)
+	edit_columns.custom_minimum_size = Vector2(edit_scroll.size.x - 20, edit_scroll.size.y)
+
+	var apply_button: Button = edit_panel.get_node_or_null("ApplyButton") as Button
+	var reset_button: Button = edit_panel.get_node_or_null("ResetButton") as Button
+	var close_button: Button = edit_panel.get_node_or_null("CloseButton") as Button
+	var menu_button: Button = edit_panel.get_node_or_null("MenuButton") as Button
+	var quit_button: Button = edit_panel.get_node_or_null("QuitButton") as Button
+	var bottom_y: float = edit_panel.size.y - 60
+
+	if apply_button != null:
+		apply_button.position = Vector2(24, bottom_y)
+		apply_button.size = Vector2(170, 46)
+	if reset_button != null:
+		reset_button.position = Vector2(220, bottom_y)
+		reset_button.size = Vector2(260, 46)
+	if close_button != null:
+		close_button.position = Vector2(edit_panel.size.x - 554, bottom_y)
+		close_button.size = Vector2(150, 46)
+	if menu_button != null:
+		menu_button.position = Vector2(edit_panel.size.x - 382, bottom_y)
+		menu_button.size = Vector2(150, 46)
+	if quit_button != null:
+		quit_button.position = Vector2(edit_panel.size.x - 194, bottom_y)
+		quit_button.size = Vector2(170, 46)
+
+
+func show_edit_panel() -> void:
+	if not game_started:
+		return
+
+	set_ui_mode(true)
+	if solver_overlay != null:
+		solver_overlay.visible = true
+	rebuild_edit_fields()
+	update_solver_panel()
+	center_edit_panel()
+	edit_panel.visible = true
+
+
+func hide_edit_panel() -> void:
+	if solver_overlay != null:
+		solver_overlay.visible = false
+
+	if edit_panel != null:
+		edit_panel.visible = false
+
+	if game_started and not game_finished:
+		set_ui_mode(false)
+
+
+func rebuild_edit_fields() -> void:
+	if edit_columns == null or current_level.is_empty():
+		return
+
+	for column in [edit_left_column, edit_middle_column, edit_right_column]:
+		for child in column.get_children():
+			child.queue_free()
+
+	edit_input_fields.clear()
+	edit_weight_fields.clear()
+	edit_bias_fields.clear()
+	edit_difficulty_buttons.clear()
+	preset_name_field = null
+	preset_select = null
+	preset_status_label = null
+	network_mockup_label = null
+	solver_report_label = null
+	solver_next_move_label = null
+
+	edit_active_container = edit_left_column
+	add_edit_label("Livello: " + str(current_level["name"]))
+	add_edit_label("Difficolta: " + current_difficulty)
+	add_edit_label("Max moves: " + str(max_moves))
+	add_edit_label("Minimo solver: " + get_minimum_solver_text())
+
+	add_edit_label("DIFFICOLTA")
+	var difficulty_row := HBoxContainer.new()
+	edit_fields_container.add_child(difficulty_row)
+	for difficulty in ["FACILE", "MEDIO", "DIFFICILE"]:
+		var button := Button.new()
+		button.text = str(difficulty)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.disabled = str(difficulty) == current_difficulty
+		style_button(button, 18)
+		button.pressed.connect(set_difficulty.bind(str(difficulty)))
+		difficulty_row.add_child(button)
+		edit_difficulty_buttons.append(button)
+
+	add_edit_label("PARAMETRI")
+	edit_target_field = add_spin_field("Target", target_value, 0.0, 1.0, 0.01)
+	edit_tolerance_field = add_spin_field("Tolerance", tolerance, 0.0, 1.0, 0.01)
+
+	add_preset_controls()
+
+	add_edit_label("INPUT INIZIALI")
+	var input_values: Array = current_level["input_values"]
+	for i in range(input_values.size()):
+		var input_field := add_spin_field("Input x" + str(i + 1), float(input_values[i]), min_input_value, max_input_value, 0.5)
+		edit_input_fields.append(input_field)
+
+	edit_active_container = edit_middle_column
+	add_edit_label("MOCK-UP RETE")
+	network_mockup_label = Label.new()
+	network_mockup_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	network_mockup_label.custom_minimum_size = Vector2(360, 120)
+	style_label_primary(network_mockup_label, 17)
+	edit_active_container.add_child(network_mockup_label)
+
+	add_edit_label("SLIDER PESI")
+	for layer_index in range(layer_weights.size()):
+		var weights: Array = layer_weights[layer_index]
+		for from_index in range(weights.size()):
+			var row: Array = weights[from_index]
+			for to_index in range(row.size()):
+				var label_text := get_weight_label(layer_index, from_index, to_index)
+				var field := add_slider_field(label_text, float(row[to_index]), -2.0, 2.0, 0.05)
+				edit_weight_fields.append({
+					"field": field,
+					"layer": layer_index,
+					"from": from_index,
+					"to": to_index
+				})
+
+	add_edit_label("SLIDER BIAS")
+	for layer_index in range(layer_biases.size()):
+		var biases: Array = layer_biases[layer_index]
+		for node_index in range(biases.size()):
+			var field := add_slider_field(
+				get_bias_label(layer_index, node_index),
+				float(biases[node_index]),
+				-2.0,
+				2.0,
+				0.05
+			)
+			edit_bias_fields.append({
+				"field": field,
+				"layer": layer_index,
+				"node": node_index
+			})
+
+	edit_active_container = edit_right_column
+	add_edit_label("COSA FARE ORA")
+	solver_next_move_label = Label.new()
+	solver_next_move_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	solver_next_move_label.custom_minimum_size = Vector2(360, 72)
+	style_label_title(solver_next_move_label, 24)
+	edit_active_container.add_child(solver_next_move_label)
+
+	add_edit_label("SOLVER")
+	solver_report_label = Label.new()
+	solver_report_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	solver_report_label.custom_minimum_size = Vector2(360, 420)
+	style_label_primary(solver_report_label, 18)
+	edit_active_container.add_child(solver_report_label)
+
+
+func rebuild_fullscreen_solver_layout() -> void:
+	rebuild_edit_fields()
+
+
+func update_fullscreen_solver_values() -> void:
+	read_edit_values_into_current_level()
+	apply_difficulty_from_solver()
+	update_ui()
+	update_solver_panel()
+
+
+func add_edit_label(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	style_label_primary(label, 18)
+	label.custom_minimum_size = Vector2(330, 30)
+	get_edit_container().add_child(label)
+	return label
+
+
+func add_spin_field(label_text: String, value: float, min_value: float, max_value: float, step: float) -> SpinBox:
+	var row := HBoxContainer.new()
+	row.custom_minimum_size = Vector2(330, 38)
+	get_edit_container().add_child(row)
+
+	var label := Label.new()
+	label.text = label_text
+	label.custom_minimum_size = Vector2(210, 32)
+	style_label_secondary(label, 16)
+	row.add_child(label)
+
+	var spin := SpinBox.new()
+	spin.min_value = min_value
+	spin.max_value = max_value
+	spin.step = step
+	spin.value = value
+	spin.custom_minimum_size = Vector2(120, 32)
+	spin.allow_greater = true
+	spin.allow_lesser = true
+	style_input_field(spin, 16)
+	spin.value_changed.connect(_on_edit_field_value_changed)
+	row.add_child(spin)
+
+	return spin
+
+
+func add_preset_controls() -> void:
+	add_edit_label("PRESET")
+
+	preset_name_field = LineEdit.new()
+	preset_name_field.placeholder_text = "Nome preset, es. preset 1"
+	preset_name_field.custom_minimum_size = Vector2(330, 34)
+	style_input_field(preset_name_field, 16)
+	get_edit_container().add_child(preset_name_field)
+
+	var save_button := Button.new()
+	save_button.text = "SALVA PRESET"
+	save_button.custom_minimum_size = Vector2(330, 38)
+	style_button(save_button, 18)
+	save_button.pressed.connect(save_current_preset)
+	get_edit_container().add_child(save_button)
+
+	preset_select = OptionButton.new()
+	preset_select.custom_minimum_size = Vector2(330, 38)
+	style_button(preset_select, 17)
+	get_edit_container().add_child(preset_select)
+
+	var load_button := Button.new()
+	load_button.text = "USA PRESET"
+	load_button.custom_minimum_size = Vector2(330, 38)
+	style_button(load_button, 18)
+	load_button.pressed.connect(load_selected_preset)
+	get_edit_container().add_child(load_button)
+
+	preset_status_label = Label.new()
+	preset_status_label.custom_minimum_size = Vector2(330, 42)
+	preset_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	style_label_secondary(preset_status_label, 15)
+	get_edit_container().add_child(preset_status_label)
+
+	refresh_preset_selector()
+
+
+func add_slider_field(label_text: String, value: float, min_value: float, max_value: float, step: float) -> HSlider:
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(360, 58)
+	get_edit_container().add_child(box)
+
+	var label := Label.new()
+	label.text = label_text + " = " + str(snapped(value, 0.01))
+	label.custom_minimum_size = Vector2(340, 24)
+	style_label_secondary(label, 15)
+	box.add_child(label)
+
+	var slider := HSlider.new()
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.value = value
+	slider.custom_minimum_size = Vector2(340, 28)
+	box.add_child(slider)
+
+	slider.value_changed.connect(func(new_value: float) -> void:
+		label.text = label_text + " = " + str(snapped(new_value, 0.01))
+		_on_edit_field_value_changed(new_value)
+	)
+
+	return slider
+
+
+func get_edit_container() -> VBoxContainer:
+	if edit_active_container != null:
+		return edit_active_container
+
+	return edit_fields_container
+
+
+func get_weight_label(layer_index: int, from_index: int, to_index: int) -> String:
+	var from_name := "x" + str(from_index + 1)
+	var to_name := "output"
+
+	if layer_index > 0:
+		from_name = "h" + str(layer_index) + "." + str(from_index + 1)
+	if layer_index < layer_weights.size() - 1:
+		to_name = "h" + str(layer_index + 1) + "." + str(to_index + 1)
+
+	return "Layer " + str(layer_index + 1) + " weight " + from_name + " -> " + to_name
+
+
+func get_bias_label(layer_index: int, node_index: int) -> String:
+	if layer_index == layer_biases.size() - 1:
+		return "Bias output"
+
+	return "Bias layer " + str(layer_index + 1) + " node " + str(node_index + 1)
 
 
 func create_tutorial_menu() -> void:
@@ -520,9 +1583,9 @@ func create_tutorial_menu() -> void:
 	tutorial_panel.name = "TutorialPanel"
 	ui_root.add_child(tutorial_panel)
 
+	tutorial_panel.z_index = 40
 	tutorial_panel.size = Vector2(900, 650)
-	tutorial_panel.position = get_viewport().get_visible_rect().size * 0.5 - tutorial_panel.size * 0.5
-	tutorial_panel.modulate = Color(1, 1, 1, 0.97)
+	style_panel_dark(tutorial_panel)
 
 	tutorial_title = Label.new()
 	tutorial_panel.add_child(tutorial_title)
@@ -531,56 +1594,95 @@ func create_tutorial_menu() -> void:
 	tutorial_title.size = Vector2(900, 70)
 	tutorial_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tutorial_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	tutorial_title.add_theme_font_size_override("font_size", 48)
-	tutorial_title.add_theme_color_override("font_color", Color.BLACK)
+	style_label_title(tutorial_title, 48)
 
 	tutorial_text = Label.new()
 	tutorial_panel.add_child(tutorial_text)
 	tutorial_text.position = Vector2(80, 110)
-	tutorial_text.size = Vector2(760, 390)
+	tutorial_text.size = Vector2(760, 360)
 	tutorial_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tutorial_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	tutorial_text.add_theme_font_size_override("font_size", 22)
-	tutorial_text.add_theme_color_override("font_color", Color(0.95, 0.95, 1.0))
+	style_label_primary(tutorial_text, 21)
 
 	tutorial_text.text = (
 		"OBIETTIVO:\n"
-		+ "Porta OUTPUT il più vicino possibile al TARGET.\n\n"
+		+ "Porta OUTPUT il piu vicino possibile al TARGET.\n\n"
 		+ "CONTROLLI:\n"
-		+ "Click Sinistro = aumenta il nodo\n"
-		+ "Click Destro = diminuisce il nodo\n"
-		+ "R = ricomincia\n"
+		+ "Click Sinistro = aumenta il nodo di input\n"
+		+ "Click Destro = diminuisce il nodo di input\n"
+		+ "R = riprova il livello\n"
+		+ "M = apri/chiudi modifica pesi e solver\n"
+		+ "N = livello successivo dopo una vittoria\n"
 		+ "ESC = torna al menu\n\n"
-		+ "PALLINI E SEGNALI:\n"
-		+ "● Verde  = mossa buona, errore diminuito\n"
-		+ "● Rosso  = mossa cattiva, errore aumentato\n"
-		+ "● Blu    = segnale neutro\n"
-		+ "● Viola  = nodo nascosto della rete\n\n"
-		+ "Scegli una difficoltà per iniziare."
+		+ "I livelli usano pesi e bias fissi. I segnali verdi indicano\n"
+		+ "connessioni che spingono nella direzione del target."
 	)
 
-	easy_button = create_difficulty_button("FACILE", Vector2(95, 735))
-	medium_button = create_difficulty_button("INTERMEDIO", Vector2(355, 735))
-	hard_button = create_difficulty_button("DIFFICILE", Vector2(615, 735))
-
-	tutorial_panel.add_child(easy_button)
-	tutorial_panel.add_child(medium_button)
-	tutorial_panel.add_child(hard_button)
-
-	easy_button.pressed.connect(start_easy_level)
-	medium_button.pressed.connect(start_medium_level)
-	hard_button.pressed.connect(start_hard_level)
+	create_tutorial_difficulty_buttons()
+	create_level_buttons()
+	create_tutorial_exit_button()
+	center_tutorial_panel()
 
 
-func create_difficulty_button(button_text: String, button_position: Vector2) -> Button:
+func create_tutorial_difficulty_buttons() -> void:
+	add_tutorial_label("DIFFICOLTA", Vector2(95, 700), Vector2(710, 32), 20)
+
+	var labels: Array[String] = ["FACILE", "MEDIO", "DIFFICILE"]
+	var positions: Array[Vector2] = [Vector2(95, 765), Vector2(355, 765), Vector2(615, 765)]
+
+	for i in range(labels.size()):
+		var button := create_level_button(labels[i], positions[i])
+		tutorial_panel.add_child(button)
+		tutorial_difficulty_buttons.append(button)
+		button.pressed.connect(set_difficulty.bind(labels[i]))
+
+	update_tutorial_difficulty_buttons()
+
+
+func add_tutorial_label(text: String, position_value: Vector2, size_value: Vector2, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.position = position_value
+	label.size = size_value
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	style_label_primary(label, font_size)
+	tutorial_panel.add_child(label)
+	return label
+
+
+func create_level_buttons() -> void:
+	var labels: Array[String] = ["LIVELLO 1", "LIVELLO 2", "LIVELLO 3"]
+	var positions: Array[Vector2] = [Vector2(95, 545), Vector2(355, 545), Vector2(615, 545)]
+
+	for i in range(labels.size()):
+		var button := create_level_button(labels[i], positions[i])
+		tutorial_panel.add_child(button)
+		level_buttons.append(button)
+		button.pressed.connect(start_level.bind(i))
+
+
+func create_tutorial_exit_button() -> void:
+	var quit_button := create_level_button("ESCI GIOCO", Vector2(685, 25))
+	quit_button.size = Vector2(160, 50)
+	tutorial_panel.add_child(quit_button)
+	quit_button.pressed.connect(quit_game)
+
+
+func create_level_button(button_text: String, button_position: Vector2) -> Button:
 	var button := Button.new()
 	button.text = button_text
 	button.position = button_position
 	button.size = Vector2(190, 70)
-	button.add_theme_font_size_override("font_size", 22)
-	button.modulate = Color.WHITE
-	button.add_theme_color_override("font_color", Color.BLACK)
+	style_button(button, 22)
 	return button
+
+
+func center_tutorial_panel() -> void:
+	if tutorial_panel == null:
+		return
+
+	tutorial_panel.position = get_viewport().get_visible_rect().size * 0.5 - tutorial_panel.size * 0.5
 
 
 func set_main_hud_visible(value: bool) -> void:
@@ -589,54 +1691,49 @@ func set_main_hud_visible(value: bool) -> void:
 	moves_label.visible = value
 	status_label.visible = value
 
+	if top_hud_panel != null:
+		top_hud_panel.visible = value
+	if loss_panel != null:
+		loss_panel.visible = value
+	if instability_panel != null:
+		instability_panel.visible = value
+
 	if end_panel != null:
 		end_panel.visible = false
+
+	if edit_button != null:
+		edit_button.visible = false
+
+	if crosshair_label != null:
+		crosshair_label.visible = value and not ui_mode
 
 
 func show_tutorial_menu() -> void:
 	game_started = false
 	game_finished = true
 
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	set_ui_mode(true)
 	set_main_hud_visible(false)
+	hide_edit_panel()
+	clear_network()
 
 	if tutorial_panel != null:
 		tutorial_panel.visible = true
-		tutorial_panel.position = get_viewport().get_visible_rect().size * 0.5 - tutorial_panel.size * 0.5
+		center_tutorial_panel()
 
 
-func start_easy_level() -> void:
-	max_moves = 18
-	tolerance = 0.07
-	min_initial_error = 0.15
-	start_game_after_difficulty()
-
-
-
-func start_medium_level() -> void:
-	max_moves = 14
-	tolerance = 0.05
-	min_initial_error = 0.18
-	start_game_after_difficulty()
-
-
-func start_hard_level() -> void:
-	max_moves = 10
-	tolerance = 0.04
-	min_initial_error = 0.22
-	start_game_after_difficulty()
-
-
-func start_game_after_difficulty() -> void:
+func start_level(level_index: int) -> void:
+	current_level_index = clamp(level_index, 0, level_configs.size() - 1)
 	game_started = true
 	game_finished = false
 
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	set_main_hud_visible(true)
 
 	if tutorial_panel != null:
 		tutorial_panel.visible = false
 
+	hide_edit_panel()
+	set_ui_mode(false)
 	setup_new_level()
 
 
@@ -645,56 +1742,636 @@ func reset_level() -> void:
 		show_tutorial_menu()
 		return
 
+	start_level(current_level_index)
+
+
+func go_to_next_level() -> void:
+	if not game_started:
+		return
+
+	if is_last_level():
+		show_tutorial_menu()
+		return
+
+	start_level(current_level_index + 1)
+
+
+func quit_game() -> void:
+	get_tree().quit()
+
+
+func apply_edit_values() -> void:
+	if current_level.is_empty():
+		return
+
+	read_edit_values_into_current_level()
 	setup_new_level()
+	show_edit_panel()
 
 
-func sigmoid(x: float) -> float:
-	
-	return 1.0 / (1.0 + exp(-x))
-func calculate_individual_connection_feedbacks() -> void:
-	connection_feedbacks.clear()
+func read_edit_values_into_current_level() -> void:
+	if current_level.is_empty() or edit_target_field == null or edit_tolerance_field == null:
+		return
 
-	var error_direction: float = sign(target_value - current_output)
+	target_value = float(edit_target_field.value)
+	tolerance = float(edit_tolerance_field.value)
+	current_level["target_value"] = target_value
+	current_level["tolerance"] = tolerance
 
-	if abs(target_value - current_output) < 0.001:
-		error_direction = 0.0
+	var new_input_values: Array[float] = []
+	for field in edit_input_fields:
+		var input_field: SpinBox = field as SpinBox
+		new_input_values.append(float(input_field.value))
 
-	var raw_values: Array[float] = []
+	current_level["input_values"] = new_input_values
 
-	for data in connections:
-		var from_node: Node3D = data["from"]
-		var to_node: Node3D = data["to"]
+	for entry in edit_weight_fields:
+		var field: Range = entry["field"] as Range
+		var layer_index: int = int(entry["layer"])
+		var from_index: int = int(entry["from"])
+		var to_index: int = int(entry["to"])
+		layer_weights[layer_index][from_index][to_index] = float(field.value)
 
-		var raw_feedback: float = 0.0
+	for entry in edit_bias_fields:
+		var field: Range = entry["field"] as Range
+		var layer_index: int = int(entry["layer"])
+		var node_index: int = int(entry["node"])
+		layer_biases[layer_index][node_index] = float(field.value)
 
-		var input_index: int = input_nodes.find(from_node)
-		var hidden_from_index: int = hidden_nodes.find(from_node)
-		var hidden_to_index: int = hidden_nodes.find(to_node)
+	current_level["weights"] = duplicate_nested_array(layer_weights)
+	current_level["biases"] = duplicate_nested_array(layer_biases)
+	current_level["max_moves"] = max_moves
+	level_configs[current_level_index] = current_level
 
-		if input_index != -1 and hidden_to_index != -1:
-			var input_value: float = float(from_node.get_effective_value())
-			var connection_weight: float = float(input_hidden_weights[input_index][hidden_to_index])
-			var downstream_weight: float = float(hidden_output_weights[hidden_to_index])
 
-			var contribution_to_output: float = input_value * connection_weight * downstream_weight
+func _on_edit_field_value_changed(_value: float) -> void:
+	if edit_value_change_locked:
+		return
 
-			raw_feedback = error_direction * contribution_to_output
+	if edit_panel == null or not edit_panel.visible:
+		return
 
-		elif hidden_from_index != -1 and to_node == output_node:
-			var hidden_value: float = float(from_node.weight)
-			var connection_weight: float = float(hidden_output_weights[hidden_from_index])
+	read_edit_values_into_current_level()
+	apply_initial_input_values()
+	current_output = calculate_network_output()
+	previous_error = abs(target_value - current_output)
+	best_error = previous_error
 
-			var contribution_to_output: float = hidden_value * connection_weight
+	if output_node != null:
+		output_node.weight = current_output
+		output_node.update_visual()
 
-			raw_feedback = error_direction * contribution_to_output
+	apply_difficulty_from_solver()
+	update_connections_feedback()
+	update_ui()
+	update_solver_panel()
 
-		raw_values.append(raw_feedback)
 
-	var max_abs: float = 0.001
+func reset_current_level_config_to_original() -> void:
+	if current_level_index < 0 or current_level_index >= original_level_configs.size():
+		return
 
-	for value in raw_values:
-		max_abs = max(max_abs, abs(value))
+	var original_config: Dictionary = original_level_configs[current_level_index] as Dictionary
+	level_configs[current_level_index] = duplicate_nested_dictionary(original_config)
+	setup_new_level()
+	show_edit_panel()
 
-	for value in raw_values:
-		var normalized_value: float = clamp(value / max_abs, -1.0, 1.0)
-		connection_feedbacks.append(normalized_value)
+
+func update_solver_panel() -> void:
+	if solver_report_label == null or current_level.is_empty():
+		return
+
+	last_solver_result = find_best_solution_for_current_level()
+	if bool(last_solver_result["found"]):
+		minimum_solver_moves = int(last_solver_result["moves"])
+	else:
+		minimum_solver_moves = -1
+
+	var initial_inputs: Array[float] = get_level_initial_inputs()
+	var initial_output: float = calculate_network_output_for_inputs(initial_inputs)
+	var initial_error: float = abs(target_value - initial_output)
+	var actions: Array[String] = typed_string_array(last_solver_result["actions"])
+	var action_text := ""
+
+	if network_mockup_label != null:
+		network_mockup_label.text = build_network_mockup_text()
+
+	if actions.is_empty():
+		action_text = "1. nessuna modifica necessaria"
+	else:
+		for i in range(actions.size()):
+			action_text += str(i + 1) + ". " + actions[i] + "\n"
+
+	if solver_next_move_label != null:
+		if bool(last_solver_result["found"]) and not actions.is_empty():
+			solver_next_move_label.text = "PROSSIMA MOSSA CONSIGLIATA:\n" + actions[0].to_upper()
+		elif bool(last_solver_result["found"]):
+			solver_next_move_label.text = "PROSSIMA MOSSA CONSIGLIATA:\nNESSUNA, SEI GIA VICINO AL TARGET"
+		else:
+			solver_next_move_label.text = "SOLUZIONE ESATTA NON TROVATA\nMostro la migliore configurazione."
+
+	var theoretical_rating := 0
+	if bool(last_solver_result["found"]):
+		theoretical_rating = 3
+
+	solver_report_label.text = (
+		"Output iniziale previsto: "
+		+ str(snapped(initial_output, 0.001))
+		+ "\nTarget: "
+		+ str(target_value)
+		+ "\nErrore iniziale: "
+		+ str(snapped(initial_error, 0.001))
+		+ "\nSoluzione trovata: "
+		+ str(last_solver_result["found"])
+		+ "\nNumero minimo di mosse: "
+		+ get_minimum_solver_text()
+		+ "\nMax moves difficolta: "
+		+ str(max_moves)
+		+ "\nInput finali consigliati: "
+		+ str(last_solver_result["inputs"])
+		+ "\nOutput finale previsto: "
+		+ str(snapped(float(last_solver_result["output"]), 0.001))
+		+ "\nErrore finale previsto: "
+		+ str(snapped(float(last_solver_result["error"]), 0.001))
+		+ "\nRating teorico seguendo la sequenza: "
+		+ str(theoretical_rating)
+		+ "/3 stelle\n"
+		+ "Minimo teorico: "
+		+ get_minimum_solver_text()
+		+ " mosse\nCon la difficolta "
+		+ current_difficulty
+		+ " hai "
+		+ str(max_moves)
+		+ " mosse\nSequenza consigliata:\n"
+		+ action_text
+	)
+
+
+func build_network_mockup_text() -> String:
+	var input_count: int = int(current_level["input_count"])
+	var hidden_counts: Array = current_level["hidden_layers"]
+	var lines: Array[String] = []
+	var input_names: Array[String] = []
+
+	for i in range(input_count):
+		input_names.append("x" + str(i + 1))
+
+	lines.append("INPUT  " + "  ".join(input_names))
+
+	for layer_index in range(hidden_counts.size()):
+		var hidden_names: Array[String] = []
+		for node_index in range(int(hidden_counts[layer_index])):
+			hidden_names.append("h" + str(layer_index + 1) + "." + str(node_index + 1))
+		lines.append("       ->  " + "  ".join(hidden_names))
+
+	lines.append("       ->  OUTPUT")
+	lines.append("")
+	lines.append("Usa gli slider per modificare le connessioni e i bias.")
+	lines.append("Il riquadro a destra aggiorna subito la prossima mossa.")
+
+	return "\n".join(lines)
+
+
+func load_presets_from_disk() -> void:
+	level_presets.clear()
+
+	if not FileAccess.file_exists(PRESETS_SAVE_PATH):
+		return
+
+	var file := FileAccess.open(PRESETS_SAVE_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("Impossibile leggere i preset salvati.")
+		return
+
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if parsed is Dictionary:
+		level_presets = parsed as Dictionary
+	else:
+		push_warning("File preset non valido, ignoro i preset salvati.")
+
+
+func save_presets_to_disk() -> void:
+	var file := FileAccess.open(PRESETS_SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("Impossibile salvare i preset.")
+		return
+
+	file.store_string(JSON.stringify(level_presets, "\t"))
+
+
+func save_current_preset() -> void:
+	if current_level.is_empty() or preset_name_field == null:
+		return
+
+	read_edit_values_into_current_level()
+
+	var preset_name: String = preset_name_field.text.strip_edges()
+	if preset_name.is_empty():
+		preset_name = "preset " + str(get_level_presets().size() + 1)
+		preset_name_field.text = preset_name
+
+	var level_key: String = get_current_level_preset_key()
+	if not level_presets.has(level_key):
+		level_presets[level_key] = {}
+
+	level_presets[level_key][preset_name] = make_preset_from_current_level()
+	save_presets_to_disk()
+	refresh_preset_selector()
+
+	if preset_status_label != null:
+		preset_status_label.text = "Preset salvato: " + preset_name
+
+
+func load_selected_preset() -> void:
+	if preset_select == null or preset_select.item_count <= 0:
+		if preset_status_label != null:
+			preset_status_label.text = "Nessun preset disponibile per questo livello."
+		return
+
+	var preset_name: String = preset_select.get_item_text(preset_select.selected)
+	var presets: Dictionary = get_level_presets()
+
+	if not presets.has(preset_name):
+		return
+
+	apply_preset_data(presets[preset_name])
+	setup_new_level()
+	show_edit_panel()
+
+	if preset_name_field != null:
+		preset_name_field.text = preset_name
+	if preset_status_label != null:
+		preset_status_label.text = "Preset applicato: " + preset_name
+
+
+func refresh_preset_selector() -> void:
+	if preset_select == null:
+		return
+
+	preset_select.clear()
+	var presets: Dictionary = get_level_presets()
+
+	for preset_name in presets.keys():
+		preset_select.add_item(str(preset_name))
+
+	if preset_select.item_count == 0:
+		preset_select.add_item("Nessun preset salvato")
+		preset_select.disabled = true
+	else:
+		preset_select.disabled = false
+
+
+func get_level_presets() -> Dictionary:
+	var level_key: String = get_current_level_preset_key()
+
+	if not level_presets.has(level_key):
+		return {}
+
+	var presets: Variant = level_presets[level_key]
+	if presets is Dictionary:
+		return presets
+
+	return {}
+
+
+func get_current_level_preset_key() -> String:
+	return "level_" + str(current_level_index + 1)
+
+
+func make_preset_from_current_level() -> Dictionary:
+	return {
+		"name": str(current_level["name"]),
+		"difficulty": current_difficulty,
+		"target_value": target_value,
+		"tolerance": tolerance,
+		"input_values": duplicate_nested_array(current_level["input_values"]),
+		"weights": duplicate_nested_array(layer_weights),
+		"biases": duplicate_nested_array(layer_biases)
+	}
+
+
+func apply_preset_data(preset_data: Variant) -> void:
+	if not (preset_data is Dictionary):
+		return
+
+	var data: Dictionary = preset_data as Dictionary
+
+	if data.has("difficulty"):
+		current_difficulty = str(data["difficulty"])
+	if data.has("target_value"):
+		current_level["target_value"] = float(data["target_value"])
+	if data.has("tolerance"):
+		current_level["tolerance"] = float(data["tolerance"])
+	if data.has("input_values"):
+		current_level["input_values"] = duplicate_nested_array(data["input_values"])
+	if data.has("weights"):
+		current_level["weights"] = duplicate_nested_array(data["weights"])
+	if data.has("biases"):
+		current_level["biases"] = duplicate_nested_array(data["biases"])
+
+	level_configs[current_level_index] = current_level
+	update_tutorial_difficulty_buttons()
+
+
+func set_difficulty(difficulty_name: String) -> void:
+	current_difficulty = difficulty_name
+
+	if not current_level.is_empty():
+		apply_difficulty_from_solver()
+		update_ui()
+
+	if edit_panel != null and edit_panel.visible:
+		rebuild_edit_fields()
+		update_solver_panel()
+
+	update_tutorial_difficulty_buttons()
+
+
+func update_tutorial_difficulty_buttons() -> void:
+	for button in tutorial_difficulty_buttons:
+		button.disabled = button.text == current_difficulty
+
+
+func apply_difficulty_from_solver() -> void:
+	last_solver_result = find_best_solution_for_current_level()
+
+	if bool(last_solver_result["found"]):
+		minimum_solver_moves = int(last_solver_result["moves"])
+
+		if current_difficulty == "FACILE":
+			max_moves = max(20, minimum_solver_moves * 4)
+		elif current_difficulty == "DIFFICILE":
+			max_moves = max(1, minimum_solver_moves + 9)
+		else:
+			max_moves = max(1, minimum_solver_moves * 2)
+	else:
+		minimum_solver_moves = -1
+
+		if current_difficulty == "FACILE":
+			max_moves = 30
+		elif current_difficulty == "DIFFICILE":
+			max_moves = 12
+		else:
+			max_moves = 20
+
+	max_moves = max(1, max_moves)
+	current_level["max_moves"] = max_moves
+	level_configs[current_level_index] = current_level
+
+
+func print_level_formula() -> void:
+	if current_level.is_empty():
+		print("Solver: nessun livello attivo.")
+		return
+
+	print("--- FORMULA LIVELLO ---")
+	print("Livello: ", current_level_index + 1, " - ", current_level["name"])
+
+	if layer_weights.size() == 1:
+		var terms: Array[String] = []
+		var output_weights: Array = layer_weights[0]
+		var output_biases: Array = layer_biases[0]
+
+		for input_index in range(output_weights.size()):
+			terms.append(format_number(output_weights[input_index][0]) + "*x" + str(input_index + 1))
+
+		terms.append(format_number(output_biases[0]))
+		print("output = clamp(", " + ".join(terms), ", 0, 1)")
+		return
+
+	for layer_index in range(layer_weights.size()):
+		var source_prefix := "x"
+		var target_prefix := "h" + str(layer_index + 1)
+
+		if layer_index > 0:
+			source_prefix = "h" + str(layer_index)
+		if layer_index == layer_weights.size() - 1:
+			target_prefix = "output"
+
+		var weights: Array = layer_weights[layer_index]
+		var biases: Array = layer_biases[layer_index]
+
+		for to_index in range(biases.size()):
+			var terms: Array[String] = []
+
+			for from_index in range(weights.size()):
+				terms.append(
+					format_number(weights[from_index][to_index])
+					+ "*"
+					+ source_prefix
+					+ str(from_index + 1)
+				)
+
+			terms.append(format_number(biases[to_index]))
+
+			var node_name := target_prefix
+			if target_prefix != "output":
+				node_name += str(to_index + 1)
+
+			print(node_name, " = clamp(", " + ".join(terms), ", 0, 1)")
+
+
+func find_best_solution_for_current_level() -> Dictionary:
+	if current_level.is_empty():
+		return {
+			"found": false,
+			"moves": 0,
+			"inputs": [],
+			"output": 0.0,
+			"error": 999.0,
+			"actions": []
+		}
+
+	var start_inputs: Array[float] = get_level_initial_inputs()
+	var start_output: float = calculate_network_output_for_inputs(start_inputs)
+	var start_error: float = abs(target_value - start_output)
+	var no_actions: Array[String] = []
+	var queue: Array[Dictionary] = [{
+		"inputs": start_inputs,
+		"moves": 0,
+		"actions": no_actions
+	}]
+	var visited := {}
+	visited[input_values_to_key(start_inputs)] = true
+	var best_result := create_solver_result(false, 0, start_inputs, start_output, start_error, no_actions)
+	var found_result: Dictionary = {}
+
+	while not queue.is_empty():
+		var state: Dictionary = queue.pop_front()
+		var inputs: Array[float] = typed_float_array(state["inputs"])
+		var moves: int = int(state["moves"])
+		var actions: Array[String] = typed_string_array(state["actions"])
+		var output: float = calculate_network_output_for_inputs(inputs)
+		var error: float = abs(target_value - output)
+		var result := create_solver_result(error <= tolerance, moves, inputs, output, error, actions)
+
+		if error <= tolerance:
+			if found_result.is_empty() or is_better_solver_result(result, found_result):
+				found_result = result
+		elif found_result.is_empty() and error < float(best_result["error"]):
+			best_result = result
+
+		if moves >= solver_search_max_depth:
+			continue
+
+		for input_index in range(inputs.size()):
+			for direction in [-1.0, 1.0]:
+				var next_inputs: Array[float] = typed_float_array(inputs)
+				var step: float = get_solver_input_step(input_index)
+				var next_value: float = clamp(
+					float(next_inputs[input_index]) + direction * step,
+					min_input_value,
+					max_input_value
+				)
+
+				if is_equal_approx(next_value, float(next_inputs[input_index])):
+					continue
+
+				next_inputs[input_index] = next_value
+
+				var key: String = input_values_to_key(next_inputs)
+				if visited.has(key):
+					continue
+
+				visited[key] = true
+
+				var next_actions: Array[String] = typed_string_array(actions)
+				if direction > 0.0:
+					next_actions.append("aumenta INPUT " + str(input_index + 1))
+				else:
+					next_actions.append("diminuisci INPUT " + str(input_index + 1))
+
+				queue.append({
+					"inputs": next_inputs,
+					"moves": moves + 1,
+					"actions": next_actions
+				})
+
+	if not found_result.is_empty():
+		return found_result
+
+	return best_result
+
+
+func print_level_solver_report() -> void:
+	if current_level.is_empty():
+		print("Solver: nessun livello attivo. Avvia un livello prima di premere F1.")
+		return
+
+	var initial_inputs: Array[float] = get_level_initial_inputs()
+	var initial_output: float = calculate_network_output_for_inputs(initial_inputs)
+	var initial_error: float = abs(target_value - initial_output)
+	var solution: Dictionary = find_best_solution_for_current_level()
+
+	print_level_formula()
+	print("--- SOLVER LIVELLO ---")
+	print("Input iniziali: ", initial_inputs)
+	print("Output iniziale: ", snapped(initial_output, 0.001))
+	print("Target: ", target_value)
+	print("Errore iniziale: ", snapped(initial_error, 0.001))
+	print("Soluzione entro tolerance: ", solution["found"])
+	print("Migliore soluzione trovata entro solver_search_max_depth: ", solution["inputs"])
+	print("Numero minimo di mosse stimato: ", solution["moves"])
+	print("Sequenza consigliata:")
+
+	var actions: Array[String] = typed_string_array(solution["actions"])
+	if actions.is_empty():
+		print("- nessuna modifica necessaria")
+	else:
+		for action in actions:
+			print("- ", action)
+
+	print("Output finale previsto: ", snapped(float(solution["output"]), 0.001))
+	print("Errore finale previsto: ", snapped(float(solution["error"]), 0.001))
+
+
+func get_level_initial_inputs() -> Array[float]:
+	var result: Array[float] = []
+	var input_values: Array = current_level["input_values"]
+
+	for value in input_values:
+		result.append(float(value))
+
+	return result
+
+
+func get_solver_input_step(input_index: int) -> float:
+	if input_index >= 0 and input_index < input_nodes.size() and "weight_step" in input_nodes[input_index]:
+		return float(input_nodes[input_index].weight_step)
+
+	return 0.5
+
+
+func create_solver_result(
+	found: bool,
+	moves: int,
+	inputs: Array[float],
+	output: float,
+	error: float,
+	actions: Array[String]
+) -> Dictionary:
+	return {
+		"found": found,
+		"moves": moves,
+		"inputs": inputs.duplicate(),
+		"output": output,
+		"error": error,
+		"actions": actions.duplicate()
+	}
+
+
+func is_better_solver_result(candidate: Dictionary, current_best: Dictionary) -> bool:
+	if int(candidate["moves"]) != int(current_best["moves"]):
+		return int(candidate["moves"]) < int(current_best["moves"])
+
+	return float(candidate["error"]) < float(current_best["error"])
+
+
+func input_values_to_key(input_values: Array[float]) -> String:
+	var parts: Array[String] = []
+
+	for value in input_values:
+		parts.append(str(snapped(float(value), 0.001)))
+
+	return "|".join(parts)
+
+
+func typed_float_array(values: Array) -> Array[float]:
+	var result: Array[float] = []
+
+	for value in values:
+		result.append(float(value))
+
+	return result
+
+
+func typed_string_array(values: Array) -> Array[String]:
+	var result: Array[String] = []
+
+	for value in values:
+		result.append(str(value))
+
+	return result
+
+
+func format_number(value: Variant) -> String:
+	return str(snapped(float(value), 0.001))
+
+
+func print_network_debug(context: String) -> void:
+	if not debug_network:
+		return
+
+	var inputs: Array[float] = []
+	for node in input_nodes:
+		inputs.append(float(node.get_effective_value()))
+
+	print("--- ", context, " ---")
+	print("Livello: ", current_level_index + 1, " / ", level_configs.size(), " - ", current_level["name"])
+	print("Input: ", inputs)
+	print("Pesi: ", layer_weights)
+	print("Bias: ", layer_biases)
+	print("Output: ", snapped(current_output, 0.001))
+	print("Target: ", target_value)
+	print("Errore: ", snapped(abs(target_value - current_output), 0.001))
+	print("Mosse: ", moves_used, "/", max_moves)
