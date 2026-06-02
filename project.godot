@@ -15,9 +15,21 @@ run/main_scene="uid://dmi5mhg7e3hix"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[display]
+
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=6
+
 [dotnet]
 
 project/assembly_name="Gradient_master_3D"
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
 
 [physics]
 

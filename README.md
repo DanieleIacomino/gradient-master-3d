@@ -168,6 +168,25 @@ Planned or possible future additions:
 
 ---
 
+## Android / Mobile AR Notes
+
+The project now includes a conservative mobile layer:
+
+* `mobile_ui.gd` provides a phone-first HUD, hamburger menu, large `+` / `-` touch controls, and the `ATTIVA RETE` button.
+* `touch_input_manager.gd` selects input nodes through tap raycasts, then reuses the existing node value logic.
+* `ar_manager.gd` keeps AR setup separate from gameplay and falls back to a simulated AR-ready mode when real AR is unavailable.
+
+For Android export:
+
+* Use a portrait-friendly or sensor orientation export.
+* Keep the GL Compatibility renderer for broad mobile support.
+* Enable the Android camera permission in the export preset if real camera/AR support is added.
+* Install and configure an AR/OpenXR/ARCore-compatible Godot plugin before expecting real camera passthrough or plane detection.
+
+Without a real AR plugin, pressing `ATTIVA RETE` starts the fallback mode: the network is placed in front of the standard 3D camera and the game remains playable.
+
+---
+
 ## Credits
 
 Created with:

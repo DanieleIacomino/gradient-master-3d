@@ -144,6 +144,7 @@ var current_difficulty: String = "MEDIO"
 var minimum_solver_moves: int = -1
 var last_solver_result: Dictionary = {}
 var ui_mode: bool = true
+var mobile_hud_enabled: bool = false
 
 var ui_dark_bg := Color(0.05, 0.06, 0.10, 0.94)
 var ui_panel_bg := Color(0.10, 0.11, 0.18, 0.96)
@@ -181,6 +182,7 @@ var network_base_position: Vector3 = Vector3.ZERO
 var network_float_time: float = 0.0
 var network_intro_finished: bool = false
 var network_intro_tween: Tween
+var selected_input_node: Node3D
 
 
 func _ready() -> void:
@@ -230,7 +232,7 @@ func _process(delta: float) -> void:
 
 
 func update_crosshair_lock() -> void:
-	if crosshair_label == null or ui_mode or not game_started or game_finished:
+	if crosshair_label == null or ui_mode or mobile_hud_enabled or not game_started or game_finished:
 		return
 
 	if player_node != null and "looked_node" in player_node and player_node.looked_node != null:
@@ -295,12 +297,154 @@ func set_ui_mode(enabled: bool) -> void:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	if player_node != null and "camera_input_enabled" in player_node:
-		player_node.camera_input_enabled = (not enabled) and gameplay_camera_input_enabled
+		player_node.camera_input_enabled = (
+			(not enabled)
+			and gameplay_camera_input_enabled
+			and not mobile_hud_enabled
+		)
 
 	if crosshair_label != null:
-		crosshair_label.visible = game_started and not enabled and not game_finished
+		crosshair_label.visible = (
+			game_started
+			and not enabled
+			and not game_finished
+			and not mobile_hud_enabled
+		)
 		crosshair_label.text = "+\nLOCK"
 		crosshair_label.modulate = ui_accent
+
+
+func set_mobile_hud_enabled(enabled: bool) -> void:
+	mobile_hud_enabled = enabled
+
+	if mobile_hud_enabled:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+		if player_node != null and "camera_input_enabled" in player_node:
+			player_node.camera_input_enabled = false
+
+	set_main_hud_visible(game_started and not game_finished)
+
+
+func ensure_game_started_for_mobile() -> void:
+	if not game_started:
+		start_level(0)
+	elif game_finished:
+		reset_level()
+
+
+func is_game_active() -> bool:
+	return game_started and not game_finished
+
+
+func select_interactive_node(node: Node) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+
+	if not input_nodes.has(node):
+		return false
+
+	if "is_interactive" in node and not bool(node.is_interactive):
+		return false
+
+	selected_input_node = node as Node3D
+
+	if status_label != null and not game_finished:
+		status_label.text = str(node.node_name) + " SELECTED"
+
+	return true
+
+
+func clear_selected_input_node() -> void:
+	selected_input_node = null
+
+
+func get_active_input_node() -> Node3D:
+	if selected_input_node != null and is_instance_valid(selected_input_node):
+		return selected_input_node
+
+	if player_node != null and "looked_node" in player_node:
+		var looked_node: Node = player_node.looked_node
+		if looked_node != null and is_instance_valid(looked_node) and input_nodes.has(looked_node):
+			return looked_node as Node3D
+
+	if input_nodes.size() == 1:
+		return input_nodes[0]
+
+	return null
+
+
+func increase_selected_node() -> bool:
+	var node := get_active_input_node()
+	if node == null:
+		set_mobile_status_message("Tocca prima un nodo INPUT")
+		return false
+
+	selected_input_node = node
+	node.increase_weight()
+	return true
+
+
+func decrease_selected_node() -> bool:
+	var node := get_active_input_node()
+	if node == null:
+		set_mobile_status_message("Tocca prima un nodo INPUT")
+		return false
+
+	selected_input_node = node
+	node.decrease_weight()
+	return true
+
+
+func set_mobile_status_message(message: String) -> void:
+	if status_label != null and not game_finished:
+		status_label.text = message
+
+
+func get_mobile_hud_snapshot() -> Dictionary:
+	var level_name := "MENU"
+	if not current_level.is_empty() and current_level.has("name"):
+		level_name = str(current_level["name"])
+
+	var selected_name := "nessun input"
+	var active_node := get_active_input_node()
+	if active_node != null and is_instance_valid(active_node):
+		selected_name = str(active_node.node_name)
+
+	return {
+		"level": level_name,
+		"difficulty": current_difficulty,
+		"target": snapped(target_value, 0.01),
+		"output": snapped(current_output, 0.01),
+		"error": snapped(abs(target_value - current_output), 0.01),
+		"moves": moves_used,
+		"max_moves": max_moves,
+		"status": status_label.text if status_label != null else "",
+		"selected": selected_name,
+		"game_started": game_started,
+		"game_finished": game_finished,
+		"debug": debug_network
+	}
+
+
+func get_level_count() -> int:
+	return level_configs.size()
+
+
+func set_debug_enabled(enabled: bool) -> void:
+	debug_network = enabled
+
+
+func toggle_debug_network() -> bool:
+	debug_network = not debug_network
+	return debug_network
+
+
+func toggle_edit_panel() -> void:
+	if edit_panel != null and edit_panel.visible:
+		hide_edit_panel()
+	else:
+		show_edit_panel()
 
 
 func style_panel_dark(panel: Panel) -> void:
@@ -391,6 +535,7 @@ func clear_network() -> void:
 	output_nodes.clear()
 	connections.clear()
 	output_node = null
+	clear_selected_input_node()
 
 	if network_root != null:
 		for child in network_root.get_children():
@@ -1870,21 +2015,30 @@ func center_tutorial_panel() -> void:
 	if tutorial_panel == null:
 		return
 
-	tutorial_panel.position = get_viewport().get_visible_rect().size * 0.5 - tutorial_panel.size * 0.5
+	var screen_size := get_viewport().get_visible_rect().size
+	var max_size := screen_size - Vector2(32.0, 32.0)
+	var width_scale: float = max_size.x / max(tutorial_panel.size.x, 1.0)
+	var height_scale: float = max_size.y / max(tutorial_panel.size.y, 1.0)
+	var scale_factor: float = min(1.0, min(width_scale, height_scale))
+
+	tutorial_panel.scale = Vector2.ONE * scale_factor
+	tutorial_panel.position = screen_size * 0.5 - tutorial_panel.size * scale_factor * 0.5
 
 
 func set_main_hud_visible(value: bool) -> void:
-	target_label.visible = value
-	output_label.visible = value
-	moves_label.visible = value
-	status_label.visible = value
+	var desktop_hud_visible: bool = value and not mobile_hud_enabled
+
+	target_label.visible = desktop_hud_visible
+	output_label.visible = desktop_hud_visible
+	moves_label.visible = desktop_hud_visible
+	status_label.visible = desktop_hud_visible
 
 	if top_hud_panel != null:
-		top_hud_panel.visible = value
+		top_hud_panel.visible = desktop_hud_visible
 	if loss_panel != null:
-		loss_panel.visible = value
+		loss_panel.visible = desktop_hud_visible
 	if instability_panel != null:
-		instability_panel.visible = value
+		instability_panel.visible = desktop_hud_visible
 
 	if end_panel != null:
 		end_panel.visible = false
@@ -1893,7 +2047,7 @@ func set_main_hud_visible(value: bool) -> void:
 		edit_button.visible = false
 
 	if crosshair_label != null:
-		crosshair_label.visible = value and not ui_mode
+		crosshair_label.visible = value and not ui_mode and not mobile_hud_enabled
 
 
 func show_tutorial_menu() -> void:

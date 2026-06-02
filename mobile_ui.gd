@@ -1,0 +1,353 @@
+extends Control
+
+@export var neural_network_path: NodePath
+@export var ar_manager_path: NodePath
+@export var force_mobile_ui: bool = false
+@export var mobile_breakpoint: float = 900.0
+
+var neural_network: Node
+var ar_manager: Node
+
+var top_bar: Panel
+var menu_button: Button
+var ar_button: Button
+var hud_panel: Panel
+var hud_label: Label
+var side_menu: Panel
+var menu_list: VBoxContainer
+var minus_button: Button
+var plus_button: Button
+var status_toast: Label
+
+var mobile_mode_enabled: bool = false
+var menu_open: bool = false
+var layout_timer: float = 0.0
+var hud_timer: float = 0.0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	neural_network = get_node_or_null(neural_network_path)
+	ar_manager = get_node_or_null(ar_manager_path)
+
+	if ar_manager != null and ar_manager.has_signal("status_changed"):
+		ar_manager.status_changed.connect(_on_ar_status_changed)
+
+	build_ui()
+	update_mobile_mode()
+	update_layout()
+	update_hud()
+
+
+func _process(delta: float) -> void:
+	layout_timer += delta
+	hud_timer += delta
+
+	if layout_timer >= 0.25:
+		layout_timer = 0.0
+		update_mobile_mode()
+		update_layout()
+
+	if hud_timer >= 0.12:
+		hud_timer = 0.0
+		update_hud()
+
+
+func build_ui() -> void:
+	top_bar = Panel.new()
+	top_bar.self_modulate = Color(0.04, 0.05, 0.09, 0.78)
+	add_child(top_bar)
+
+	menu_button = create_button("MENU", 20)
+	menu_button.pressed.connect(toggle_menu)
+	top_bar.add_child(menu_button)
+
+	ar_button = create_button("ATTIVA RETE", 18)
+	ar_button.pressed.connect(_on_activate_network_pressed)
+	top_bar.add_child(ar_button)
+
+	hud_panel = Panel.new()
+	hud_panel.self_modulate = Color(0.04, 0.05, 0.09, 0.72)
+	add_child(hud_panel)
+
+	hud_label = Label.new()
+	hud_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hud_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hud_label.add_theme_font_size_override("font_size", 17)
+	hud_label.add_theme_color_override("font_color", Color.WHITE)
+	hud_panel.add_child(hud_label)
+
+	side_menu = Panel.new()
+	side_menu.self_modulate = Color(0.04, 0.05, 0.09, 0.94)
+	side_menu.visible = false
+	add_child(side_menu)
+
+	menu_list = VBoxContainer.new()
+	menu_list.add_theme_constant_override("separation", 10)
+	side_menu.add_child(menu_list)
+	build_side_menu()
+
+	minus_button = create_action_button("-")
+	minus_button.pressed.connect(_on_decrease_pressed)
+	minus_button.button_down.connect(_on_touch_button_down.bind(minus_button))
+	minus_button.button_up.connect(_on_touch_button_up.bind(minus_button))
+	add_child(minus_button)
+
+	plus_button = create_action_button("+")
+	plus_button.pressed.connect(_on_increase_pressed)
+	plus_button.button_down.connect(_on_touch_button_down.bind(plus_button))
+	plus_button.button_up.connect(_on_touch_button_up.bind(plus_button))
+	add_child(plus_button)
+
+	status_toast = Label.new()
+	status_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_toast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	status_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_toast.add_theme_font_size_override("font_size", 16)
+	status_toast.add_theme_color_override("font_color", Color(0.90, 0.96, 1.0))
+	add_child(status_toast)
+
+
+func build_side_menu() -> void:
+	add_menu_title("GRADIENT MASTER")
+	add_menu_button("Chiudi", toggle_menu)
+	add_menu_button("Tutorial guidato", _on_tutorial_pressed)
+	add_menu_button("Reset livello", _on_reset_pressed)
+
+	var level_count: int = 3
+	if neural_network != null and neural_network.has_method("get_level_count"):
+		level_count = int(neural_network.get_level_count())
+
+	for i in range(level_count):
+		add_menu_button("Livello " + str(i + 1), _on_level_pressed.bind(i))
+
+	add_menu_title("Difficolta")
+	add_menu_button("Facile", _on_difficulty_pressed.bind("FACILE"))
+	add_menu_button("Medio", _on_difficulty_pressed.bind("MEDIO"))
+	add_menu_button("Difficile", _on_difficulty_pressed.bind("DIFFICILE"))
+
+	add_menu_title("Strumenti")
+	add_menu_button("Editor / Solver", _on_editor_pressed)
+	add_menu_button("Debug ON/OFF", _on_debug_pressed)
+	add_menu_button("Menu principale", _on_main_menu_pressed)
+
+
+func add_menu_title(text: String) -> void:
+	var label: Label = Label.new()
+	label.text = text
+	label.custom_minimum_size = Vector2(280, 32)
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", Color(0.20, 0.90, 1.00))
+	menu_list.add_child(label)
+
+
+func add_menu_button(text: String, callback: Callable) -> void:
+	var button: Button = create_button(text, 18)
+	button.custom_minimum_size = Vector2(280, 54)
+	button.pressed.connect(callback)
+	menu_list.add_child(button)
+
+
+func create_button(text: String, font_size: int) -> Button:
+	var button: Button = Button.new()
+	button.text = text
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_color_override("font_color", Color.BLACK)
+	button.modulate = Color(0.90, 0.94, 1.0, 1.0)
+	button.focus_mode = Control.FOCUS_NONE
+	return button
+
+
+func create_action_button(text: String) -> Button:
+	var button: Button = create_button(text, 44)
+	button.self_modulate = Color(1.0, 1.0, 1.0, 0.96)
+	return button
+
+
+func should_use_mobile_mode() -> bool:
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	return (
+		force_mobile_ui
+		or OS.get_name() == "Android"
+		or viewport_size.y > viewport_size.x
+		or viewport_size.x <= mobile_breakpoint
+	)
+
+
+func update_mobile_mode() -> void:
+	var next_mobile_mode: bool = should_use_mobile_mode()
+	var mode_changed: bool = next_mobile_mode != mobile_mode_enabled
+
+	mobile_mode_enabled = next_mobile_mode
+	top_bar.visible = mobile_mode_enabled
+	hud_panel.visible = mobile_mode_enabled
+	minus_button.visible = mobile_mode_enabled
+	plus_button.visible = mobile_mode_enabled
+	status_toast.visible = mobile_mode_enabled
+
+	if not mobile_mode_enabled:
+		menu_open = false
+		side_menu.visible = false
+
+	if mode_changed and neural_network != null and neural_network.has_method("set_mobile_hud_enabled"):
+		neural_network.set_mobile_hud_enabled(mobile_mode_enabled)
+
+
+func update_layout() -> void:
+	var size: Vector2 = get_viewport().get_visible_rect().size
+	var margin: float = 18.0
+	var top_height: float = 78.0
+	var action_size: float = clampf(size.x * 0.20, 92.0, 124.0)
+	var action_y: float = size.y - action_size - margin
+	var menu_width: float = minf(size.x * 0.82, 380.0)
+
+	top_bar.position = Vector2.ZERO
+	top_bar.size = Vector2(size.x, top_height)
+
+	menu_button.position = Vector2(margin, 12.0)
+	menu_button.size = Vector2(110.0, 54.0)
+
+	ar_button.size = Vector2(minf(210.0, size.x - 150.0), 54.0)
+	ar_button.position = Vector2(size.x - ar_button.size.x - margin, 12.0)
+
+	hud_panel.position = Vector2(margin, top_height + 10.0)
+	hud_panel.size = Vector2(size.x - margin * 2.0, 112.0)
+	hud_label.position = Vector2(16.0, 10.0)
+	hud_label.size = hud_panel.size - Vector2(32.0, 20.0)
+
+	side_menu.position = Vector2.ZERO
+	side_menu.size = Vector2(menu_width, size.y)
+	menu_list.position = Vector2(22.0, 28.0)
+	menu_list.size = Vector2(menu_width - 44.0, size.y - 56.0)
+
+	minus_button.position = Vector2(margin, action_y)
+	minus_button.size = Vector2(action_size, action_size)
+
+	plus_button.position = Vector2(size.x - action_size - margin, action_y)
+	plus_button.size = Vector2(action_size, action_size)
+
+	status_toast.position = Vector2(margin + action_size + 12.0, size.y - 74.0)
+	status_toast.size = Vector2(size.x - (margin + action_size + 12.0) * 2.0, 46.0)
+
+
+func update_hud() -> void:
+	if neural_network == null or not neural_network.has_method("get_mobile_hud_snapshot"):
+		hud_label.text = "Avvia un livello dal menu."
+		return
+
+	var data: Dictionary = neural_network.get_mobile_hud_snapshot()
+	var first_line: String = str(data["level"]) + "  " + str(data["difficulty"])
+	var second_line: String = (
+		"Target "
+		+ str(data["target"])
+		+ "   Output "
+		+ str(data["output"])
+		+ "   Err "
+		+ str(data["error"])
+	)
+	var third_line: String = (
+		"Mosse "
+		+ str(data["moves"])
+		+ "/"
+		+ str(data["max_moves"])
+		+ "   Input: "
+		+ str(data["selected"])
+	)
+
+	hud_label.text = first_line + "\n" + second_line + "\n" + third_line
+
+
+func toggle_menu() -> void:
+	menu_open = not menu_open
+	side_menu.visible = mobile_mode_enabled and menu_open
+
+
+func close_menu() -> void:
+	menu_open = false
+	side_menu.visible = false
+
+
+func _on_activate_network_pressed() -> void:
+	close_menu()
+
+	if ar_manager != null and ar_manager.has_method("activate_network"):
+		var message: String = ar_manager.activate_network()
+		show_toast(message)
+	else:
+		show_toast("AR manager non disponibile")
+
+
+func _on_tutorial_pressed() -> void:
+	close_menu()
+	if neural_network != null and neural_network.has_method("start_guided_tutorial"):
+		neural_network.start_guided_tutorial()
+
+
+func _on_reset_pressed() -> void:
+	close_menu()
+	if neural_network != null and neural_network.has_method("reset_level"):
+		neural_network.reset_level()
+
+
+func _on_level_pressed(level_index: int) -> void:
+	close_menu()
+	if neural_network != null and neural_network.has_method("start_level"):
+		neural_network.start_level(level_index)
+
+
+func _on_difficulty_pressed(difficulty_name: String) -> void:
+	close_menu()
+	if neural_network != null and neural_network.has_method("set_difficulty"):
+		neural_network.set_difficulty(difficulty_name)
+
+
+func _on_editor_pressed() -> void:
+	close_menu()
+	if neural_network != null and neural_network.has_method("toggle_edit_panel"):
+		neural_network.toggle_edit_panel()
+
+
+func _on_debug_pressed() -> void:
+	if neural_network != null and neural_network.has_method("toggle_debug_network"):
+		var enabled: bool = neural_network.toggle_debug_network()
+		show_toast("Debug attivo" if enabled else "Debug disattivo")
+
+
+func _on_main_menu_pressed() -> void:
+	close_menu()
+	if neural_network != null and neural_network.has_method("show_tutorial_menu"):
+		neural_network.show_tutorial_menu()
+
+
+func _on_increase_pressed() -> void:
+	if neural_network != null and neural_network.has_method("increase_selected_node"):
+		if not bool(neural_network.increase_selected_node()):
+			show_toast("Tocca prima un nodo INPUT")
+
+
+func _on_decrease_pressed() -> void:
+	if neural_network != null and neural_network.has_method("decrease_selected_node"):
+		if not bool(neural_network.decrease_selected_node()):
+			show_toast("Tocca prima un nodo INPUT")
+
+
+func _on_touch_button_down(button: Button) -> void:
+	button.modulate = Color(0.72, 0.92, 1.0, 1.0)
+
+
+func _on_touch_button_up(button: Button) -> void:
+	button.modulate = Color(0.90, 0.94, 1.0, 1.0)
+
+
+func _on_ar_status_changed(message: String) -> void:
+	show_toast(message)
+
+
+func show_toast(message: String) -> void:
+	status_toast.text = message
+	status_toast.modulate = Color.WHITE
+
+	var tween: Tween = create_tween()
+	tween.tween_property(status_toast, "modulate:a", 0.0, 3.0).set_delay(1.3)
