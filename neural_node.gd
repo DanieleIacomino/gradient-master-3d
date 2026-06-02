@@ -60,13 +60,13 @@ func play_success_feedback() -> void:
 	material.albedo_color = Color(0.0, 1.0, 0.45, 0.55)
 	material.emission_enabled = true
 	material.emission = Color(0.0, 1.0, 0.35)
-	material.emission_energy_multiplier = 2.4
+	material.emission_energy_multiplier = 1.1
 	effect.material_override = material
 
 	var tween := create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(effect, "scale", Vector3(1.75, 1.75, 1.75), 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_property(material, "albedo_color:a", 0.0, 0.34)
+	tween.tween_property(effect, "scale", Vector3(1.55, 1.55, 1.55), 0.46).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_property(material, "albedo_color:a", 0.0, 0.56)
 	tween.finished.connect(effect.queue_free)
 
 
@@ -76,9 +76,9 @@ func play_error_feedback() -> void:
 	material.albedo_color = Color(1.0, 0.05, 0.0, 0.78)
 	material.emission_enabled = true
 	material.emission = Color(1.0, 0.08, 0.0)
-	material.emission_energy_multiplier = 3.0
+	material.emission_energy_multiplier = 1.1
 
-	for i in range(5):
+	for i in range(3):
 		var spark := MeshInstance3D.new()
 		var box := BoxMesh.new()
 		box.size = Vector3(0.06, 0.06, 0.55)
@@ -98,8 +98,8 @@ func play_error_feedback() -> void:
 
 		var tween := create_tween()
 		tween.set_parallel(true)
-		tween.tween_property(spark, "position", spark.position * 1.9, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tween.tween_property(spark, "scale", Vector3(0.2, 0.2, 0.2), 0.18)
+		tween.tween_property(spark, "position", spark.position * 1.75, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tween.tween_property(spark, "scale", Vector3(0.2, 0.2, 0.2), 0.36)
 		tween.finished.connect(spark.queue_free)
 
 
@@ -138,7 +138,7 @@ func update_visual() -> void:
 			material.albedo_color = Color(1.0, 0.15, 0.1)
 			material.emission = Color(0.8, 0.0, 0.0)
 
-	material.emission_energy_multiplier = 1.7
+	material.emission_energy_multiplier = 0.92
 	mesh.material_override = material
 
 

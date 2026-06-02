@@ -102,6 +102,13 @@ var tutorial_title: Label
 var tutorial_text: Label
 var level_buttons: Array[Button] = []
 var tutorial_difficulty_buttons: Array[Button] = []
+var guided_tutorial_panel: Panel
+var guided_tutorial_title: Label
+var guided_tutorial_text: Label
+var guided_tutorial_footer: Label
+var guided_tutorial_active: bool = false
+var guided_tutorial_step: int = 0
+var guided_tutorial_marker: MeshInstance3D
 
 var edit_button: Button
 var solver_overlay: ColorRect
@@ -166,7 +173,9 @@ var moves_used: int = 0
 var combo: int = 0
 var best_error: float = 999.0
 var pulse_timer: float = 0.0
-var pulse_interval: float = 0.28
+var pulse_interval: float = 0.68
+var pulse_connection_cursor: int = 0
+var pulse_batch_size: int = 3
 var network_root: Node3D
 var network_base_position: Vector3 = Vector3.ZERO
 var network_float_time: float = 0.0
@@ -193,6 +202,7 @@ func _ready() -> void:
 	setup_end_panel_ui()
 	setup_edit_ui()
 	create_tutorial_menu()
+	create_guided_tutorial_ui()
 	set_ui_mode(true)
 	show_tutorial_menu()
 
@@ -206,6 +216,8 @@ func _process(delta: float) -> void:
 			network_base_position.y
 			+ sin(network_float_time * network_float_speed) * network_float_amplitude
 		)
+
+	update_guided_tutorial_marker(delta)
 
 	if not game_started:
 		return
@@ -231,6 +243,9 @@ func update_crosshair_lock() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if guided_tutorial_active and handle_guided_tutorial_key(event.keycode):
+			return
+
 		if should_ignore_gameplay_shortcuts():
 			return
 
@@ -535,6 +550,7 @@ func setup_new_level() -> void:
 	best_error = 999.0
 	combo = 0
 	pulse_timer = 0.0
+	pulse_connection_cursor = 0
 
 	if end_panel != null:
 		end_panel.visible = false
@@ -636,6 +652,12 @@ func update_output(changed_node: Node3D = null) -> void:
 	update_connections_feedback()
 	update_ui()
 	print_network_debug("MOVE")
+
+	if guided_tutorial_active and guided_tutorial_step == 2 and changed_node != null:
+		if input_nodes.has(changed_node):
+			show_guided_tutorial_step(3)
+			return
+
 	check_game_state()
 
 
@@ -768,10 +790,13 @@ func calculate_individual_connection_feedbacks() -> void:
 
 
 func spawn_pulses() -> void:
-	if pulse_scene == null:
+	if pulse_scene == null or connections.is_empty():
 		return
 
-	for data in connections:
+	var batch_count: int = min(pulse_batch_size, connections.size())
+	for offset in range(batch_count):
+		var connection_index: int = (pulse_connection_cursor + offset) % connections.size()
+		var data: Dictionary = connections[connection_index]
 		var pulse: Node3D = pulse_scene.instantiate()
 		network_root.add_child(pulse)
 
@@ -780,6 +805,8 @@ func spawn_pulses() -> void:
 			data["to"].position,
 			global_feedback
 		)
+
+	pulse_connection_cursor = (pulse_connection_cursor + batch_count) % connections.size()
 
 
 func update_ui() -> void:
@@ -1584,7 +1611,7 @@ func create_tutorial_menu() -> void:
 	ui_root.add_child(tutorial_panel)
 
 	tutorial_panel.z_index = 40
-	tutorial_panel.size = Vector2(900, 650)
+	tutorial_panel.size = Vector2(900, 780)
 	style_panel_dark(tutorial_panel)
 
 	tutorial_title = Label.new()
@@ -1599,23 +1626,20 @@ func create_tutorial_menu() -> void:
 	tutorial_text = Label.new()
 	tutorial_panel.add_child(tutorial_text)
 	tutorial_text.position = Vector2(80, 110)
-	tutorial_text.size = Vector2(760, 360)
+	tutorial_text.size = Vector2(760, 315)
 	tutorial_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tutorial_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	style_label_primary(tutorial_text, 21)
 
 	tutorial_text.text = (
-		"OBIETTIVO:\n"
-		+ "Porta OUTPUT il piu vicino possibile al TARGET.\n\n"
-		+ "CONTROLLI:\n"
-		+ "Click Sinistro = aumenta il nodo di input\n"
-		+ "Click Destro = diminuisce il nodo di input\n"
-		+ "R = riprova il livello\n"
-		+ "M = apri/chiudi modifica pesi e solver\n"
-		+ "N = livello successivo dopo una vittoria\n"
-		+ "ESC = torna al menu\n\n"
-		+ "I livelli usano pesi e bias fissi. I segnali verdi indicano\n"
-		+ "connessioni che spingono nella direzione del target."
+		"Il gioco ti mette dentro una piccola rete neurale nello spazio.\n"
+		+ "Il tutorial guidato ti accompagna nei primi passi: leggere target\n"
+		+ "e output, orientarti nella struttura e modificare un input.\n\n"
+		+ "Dopo il tutorial puoi affrontare i livelli liberamente.\n\n"
+		+ "CONTROLLI BASE:\n"
+		+ "Click sinistro / E = aumenta il nodo guardato\n"
+		+ "Click destro / Q = diminuisce il nodo guardato\n"
+		+ "R = riprova   M = editor/solver   ESC = menu"
 	)
 
 	create_tutorial_difficulty_buttons()
@@ -1625,10 +1649,10 @@ func create_tutorial_menu() -> void:
 
 
 func create_tutorial_difficulty_buttons() -> void:
-	add_tutorial_label("DIFFICOLTA", Vector2(95, 700), Vector2(710, 32), 20)
+	add_tutorial_label("DIFFICOLTA", Vector2(95, 650), Vector2(710, 32), 20)
 
 	var labels: Array[String] = ["FACILE", "MEDIO", "DIFFICILE"]
-	var positions: Array[Vector2] = [Vector2(95, 765), Vector2(355, 765), Vector2(615, 765)]
+	var positions: Array[Vector2] = [Vector2(95, 700), Vector2(355, 700), Vector2(615, 700)]
 
 	for i in range(labels.size()):
 		var button := create_level_button(labels[i], positions[i])
@@ -1637,6 +1661,165 @@ func create_tutorial_difficulty_buttons() -> void:
 		button.pressed.connect(set_difficulty.bind(labels[i]))
 
 	update_tutorial_difficulty_buttons()
+
+
+func create_guided_tutorial_ui() -> void:
+	if ui_root == null:
+		return
+
+	guided_tutorial_panel = Panel.new()
+	guided_tutorial_panel.name = "GuidedTutorialPanel"
+	guided_tutorial_panel.size = Vector2(540, 220)
+	guided_tutorial_panel.position = Vector2(24, 118)
+	guided_tutorial_panel.z_index = 14
+	guided_tutorial_panel.visible = false
+	style_panel_dark(guided_tutorial_panel)
+	ui_root.add_child(guided_tutorial_panel)
+
+	guided_tutorial_title = Label.new()
+	guided_tutorial_title.position = Vector2(24, 18)
+	guided_tutorial_title.size = Vector2(492, 34)
+	guided_tutorial_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	guided_tutorial_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	style_label_title(guided_tutorial_title, 25)
+	guided_tutorial_panel.add_child(guided_tutorial_title)
+
+	guided_tutorial_text = Label.new()
+	guided_tutorial_text.position = Vector2(24, 62)
+	guided_tutorial_text.size = Vector2(492, 108)
+	guided_tutorial_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	guided_tutorial_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	style_label_primary(guided_tutorial_text, 18)
+	guided_tutorial_panel.add_child(guided_tutorial_text)
+
+	guided_tutorial_footer = Label.new()
+	guided_tutorial_footer.position = Vector2(24, 176)
+	guided_tutorial_footer.size = Vector2(492, 28)
+	guided_tutorial_footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	guided_tutorial_footer.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	style_label_secondary(guided_tutorial_footer, 15)
+	guided_tutorial_panel.add_child(guided_tutorial_footer)
+
+
+func start_guided_tutorial() -> void:
+	guided_tutorial_active = true
+	guided_tutorial_step = 0
+	start_level(0)
+	show_guided_tutorial_step(0)
+
+
+func handle_guided_tutorial_key(keycode: int) -> bool:
+	if keycode == KEY_SPACE or keycode == KEY_ENTER:
+		if guided_tutorial_step == 2:
+			return true
+
+		advance_guided_tutorial()
+		return true
+
+	return false
+
+
+func advance_guided_tutorial() -> void:
+	if not guided_tutorial_active:
+		return
+
+	if guided_tutorial_step >= 3:
+		end_guided_tutorial()
+		check_game_state()
+		return
+
+	show_guided_tutorial_step(guided_tutorial_step + 1)
+
+
+func show_guided_tutorial_step(step: int) -> void:
+	guided_tutorial_active = true
+	guided_tutorial_step = step
+
+	if guided_tutorial_panel == null:
+		return
+
+	guided_tutorial_panel.visible = true
+	remove_guided_tutorial_marker()
+
+	if step == 0:
+		guided_tutorial_title.text = "1/4 ORIENTATI NELLO SPAZIO"
+		guided_tutorial_text.text = (
+			"La rete e organizzata in layer: input a sinistra, eventuali "
+			+ "nodi hidden al centro e output a destra. Muovi lo sguardo "
+			+ "per distinguere nodi, connessioni e valori."
+		)
+		guided_tutorial_footer.text = "SPAZIO = continua"
+	elif step == 1:
+		guided_tutorial_title.text = "2/4 LEGGI L'OBIETTIVO"
+		guided_tutorial_text.text = (
+			"In alto trovi TARGET, OUTPUT, errore e mosse rimaste. "
+			+ "Vinci quando OUTPUT si avvicina al TARGET entro la tolleranza."
+		)
+		guided_tutorial_footer.text = "SPAZIO = continua"
+	elif step == 2:
+		guided_tutorial_title.text = "3/4 MODIFICA UN INPUT"
+		guided_tutorial_text.text = (
+			"Punta INPUT 1. Usa click sinistro o E per aumentare, "
+			+ "click destro o Q per diminuire. Il segnale cambia colore "
+			+ "in base all'effetto della mossa."
+		)
+		guided_tutorial_footer.text = "fai una modifica sul nodo evidenziato"
+		if not input_nodes.is_empty():
+			attach_guided_tutorial_marker(input_nodes[0])
+	else:
+		guided_tutorial_title.text = "4/4 FEEDBACK E COMPLETAMENTO"
+		guided_tutorial_text.text = (
+			"I segnali verdi indicano una direzione utile, quelli rossi "
+			+ "una direzione meno efficace. Ora puoi completare il livello "
+			+ "o tornare al menu con ESC."
+		)
+		guided_tutorial_footer.text = "SPAZIO = termina tutorial"
+
+
+func end_guided_tutorial() -> void:
+	guided_tutorial_active = false
+	remove_guided_tutorial_marker()
+
+	if guided_tutorial_panel != null:
+		guided_tutorial_panel.visible = false
+
+
+func attach_guided_tutorial_marker(target_node: Node3D) -> void:
+	remove_guided_tutorial_marker()
+
+	guided_tutorial_marker = MeshInstance3D.new()
+	guided_tutorial_marker.name = "TutorialMarker"
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.55
+	sphere.height = 1.1
+	guided_tutorial_marker.mesh = sphere
+	guided_tutorial_marker.scale = Vector3(1.0, 1.0, 1.0)
+
+	var material := StandardMaterial3D.new()
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(0.20, 0.90, 1.00, 0.18)
+	material.emission_enabled = true
+	material.emission = Color(0.15, 0.75, 0.95)
+	material.emission_energy_multiplier = 0.65
+	guided_tutorial_marker.material_override = material
+
+	target_node.add_child(guided_tutorial_marker)
+
+
+func remove_guided_tutorial_marker() -> void:
+	if guided_tutorial_marker != null and is_instance_valid(guided_tutorial_marker):
+		guided_tutorial_marker.queue_free()
+
+	guided_tutorial_marker = null
+
+
+func update_guided_tutorial_marker(delta: float) -> void:
+	if guided_tutorial_marker == null or not is_instance_valid(guided_tutorial_marker):
+		return
+
+	guided_tutorial_marker.rotate_y(delta * 1.2)
+	var pulse_scale: float = 1.0 + sin(Time.get_ticks_msec() * 0.004) * 0.06
+	guided_tutorial_marker.scale = Vector3(pulse_scale, pulse_scale, pulse_scale)
 
 
 func add_tutorial_label(text: String, position_value: Vector2, size_value: Vector2, font_size: int) -> Label:
@@ -1652,14 +1835,19 @@ func add_tutorial_label(text: String, position_value: Vector2, size_value: Vecto
 
 
 func create_level_buttons() -> void:
-	var labels: Array[String] = ["LIVELLO 1", "LIVELLO 2", "LIVELLO 3"]
-	var positions: Array[Vector2] = [Vector2(95, 545), Vector2(355, 545), Vector2(615, 545)]
+	add_tutorial_label("AVVIO", Vector2(95, 465), Vector2(710, 32), 20)
+
+	var labels: Array[String] = ["TUTORIAL", "LIVELLO 2", "LIVELLO 3"]
+	var positions: Array[Vector2] = [Vector2(95, 515), Vector2(355, 515), Vector2(615, 515)]
 
 	for i in range(labels.size()):
 		var button := create_level_button(labels[i], positions[i])
 		tutorial_panel.add_child(button)
 		level_buttons.append(button)
-		button.pressed.connect(start_level.bind(i))
+		if i == 0:
+			button.pressed.connect(start_guided_tutorial)
+		else:
+			button.pressed.connect(start_level.bind(i))
 
 
 func create_tutorial_exit_button() -> void:
@@ -1712,6 +1900,7 @@ func show_tutorial_menu() -> void:
 	game_started = false
 	game_finished = true
 
+	end_guided_tutorial()
 	set_ui_mode(true)
 	set_main_hud_visible(false)
 	hide_edit_panel()
@@ -1727,6 +1916,9 @@ func start_level(level_index: int) -> void:
 	game_started = true
 	game_finished = false
 
+	if current_level_index != 0 or not guided_tutorial_active:
+		end_guided_tutorial()
+
 	set_main_hud_visible(true)
 
 	if tutorial_panel != null:
@@ -1740,6 +1932,10 @@ func start_level(level_index: int) -> void:
 func reset_level() -> void:
 	if not game_started:
 		show_tutorial_menu()
+		return
+
+	if guided_tutorial_active and current_level_index == 0:
+		start_guided_tutorial()
 		return
 
 	start_level(current_level_index)

@@ -44,7 +44,7 @@ func set_feedback(value: float) -> void:
 
 	material.albedo_color = final_color
 	material.emission = final_color
-	material.emission_energy_multiplier = 0.15 + intensity * 0.65
+	material.emission_energy_multiplier = 0.08 + intensity * 0.35
 
 	mesh.material_override = material
 
