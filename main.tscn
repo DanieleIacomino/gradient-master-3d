@@ -7,9 +7,9 @@
 [ext_resource type="Script" uid="uid://kxl2t3o1j8tk" path="res://crosshair.gd" id="5_7mycd"]
 [ext_resource type="Script" uid="uid://dutdk1xeqdo62" path="res://gaze_player.gd" id="5_lquwl"]
 [ext_resource type="AudioStream" uid="uid://16sx5gxmant0" path="res://audio/Lightless Dawn.mp3" id="7_272bh"]
-[ext_resource type="Script" path="res://ar_manager.gd" id="8_ar"]
-[ext_resource type="Script" path="res://touch_input_manager.gd" id="9_touch"]
-[ext_resource type="Script" path="res://mobile_ui.gd" id="10_mobile"]
+[ext_resource type="Script" uid="uid://b3lscr5qccwd1" path="res://ar_manager.gd" id="8_ar"]
+[ext_resource type="Script" uid="uid://dlajncbpyduvk" path="res://touch_input_manager.gd" id="9_touch"]
+[ext_resource type="Script" uid="uid://b7sdwui1kbevp" path="res://mobile_ui.gd" id="10_mobile"]
 
 [sub_resource type="Environment" id="Environment_7dm0k"]
 background_mode = 1
@@ -103,7 +103,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 script = ExtResource("5_7mycd")
 
-[node name="MobileUI" type="Control" parent="CanvasLayer/Control"]
+[node name="MobileUI" type="Control" parent="CanvasLayer/Control" unique_id=224335557]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -162,15 +162,29 @@ script = ExtResource("5_lquwl")
 
 [node name="Camera3D" type="Camera3D" parent="Player" unique_id=971139443]
 
-[node name="ARManager" type="Node" parent="."]
+[node name="ARScene" type="Node3D" parent="." unique_id=85853723]
+
+[node name="XROrigin3D" type="XROrigin3D" parent="ARScene" unique_id=939293997]
+visible = false
+
+[node name="XRCamera3D" type="XRCamera3D" parent="ARScene/XROrigin3D" unique_id=902798402]
+
+[node name="NetworkRoot" type="Node3D" parent="ARScene" unique_id=542275027]
+
+[node name="ARManager" type="Node" parent="." unique_id=167597473]
 script = ExtResource("8_ar")
 neural_network_path = NodePath("../Neural Network")
 player_path = NodePath("../Player")
+standard_camera_path = NodePath("../Player/Camera3D")
+xr_origin_path = NodePath("../ARScene/XROrigin3D")
+xr_camera_path = NodePath("../ARScene/XROrigin3D/XRCamera3D")
+ar_network_root_path = NodePath("../ARScene/NetworkRoot")
 
-[node name="TouchInputManager" type="Node" parent="."]
+[node name="TouchInputManager" type="Node" parent="." unique_id=496435657]
 script = ExtResource("9_touch")
 neural_network_path = NodePath("../Neural Network")
 camera_path = NodePath("../Player/Camera3D")
+ar_manager_path = NodePath("../ARManager")
 
 [node name="AudioStreamPlayer3D" type="AudioStreamPlayer3D" parent="." unique_id=795669052]
 stream = ExtResource("7_272bh")

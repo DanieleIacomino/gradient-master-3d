@@ -174,16 +174,17 @@ The project now includes a conservative mobile layer:
 
 * `mobile_ui.gd` provides a phone-first HUD, hamburger menu, large `+` / `-` touch controls, and the `ATTIVA RETE` button.
 * `touch_input_manager.gd` selects input nodes through tap raycasts, then reuses the existing node value logic.
-* `ar_manager.gd` keeps AR setup separate from gameplay and falls back to a simulated AR-ready mode when real AR is unavailable.
+* `ar_manager.gd` keeps AR setup separate from gameplay, drives the `XROrigin3D` / `XRCamera3D` scene nodes, requests the Android camera permission, and falls back to a simulated AR-ready mode when real AR is unavailable.
+* `main.tscn` contains an `ARScene` with `XROrigin3D`, `XRCamera3D`, and `NetworkRoot`. When AR is activated the neural network is moved under this root and scaled for phone viewing.
 
 For Android export:
 
 * Use a portrait-friendly or sensor orientation export.
 * Keep the GL Compatibility renderer for broad mobile support.
-* Enable the Android camera permission in the export preset if real camera/AR support is added.
-* Install and configure an AR/OpenXR/ARCore-compatible Godot plugin before expecting real camera passthrough or plane detection.
+* The Android export preset has the `CAMERA` permission enabled both through the built-in camera flag and `android.permission.CAMERA` custom permission.
+* Install and configure an AR/OpenXR/ARCore-compatible Godot plugin before expecting real camera passthrough or plane detection. The manager looks for plane nodes in groups such as `ar_plane`, `xr_plane`, or `detected_plane`, so plugin-specific plane nodes can be integrated without changing gameplay.
 
-Without a real AR plugin, pressing `ATTIVA RETE` starts the fallback mode: the network is placed in front of the standard 3D camera and the game remains playable.
+Without a real AR plugin, pressing `ATTIVA RETE` starts the fallback mode: the network is placed about 1.5 meters in front of the standard 3D camera and the game remains playable. On Android, the fallback also uses the gyroscope to rotate the camera so phone movement changes the view around the network. With OpenXR available but no detected plane, the same front-of-camera placement is used until a compatible horizontal plane node is exposed.
 
 ---
 

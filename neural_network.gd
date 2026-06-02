@@ -469,8 +469,8 @@ func style_label_title(label: Label, font_size: int = 36) -> void:
 
 func style_button(button: Button, font_size: int = 20) -> void:
 	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", Color.BLACK)
-	button.modulate = Color(0.90, 0.94, 1.0, 1.0)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.modulate = Color(0.16, 0.20, 0.30, 0.98)
 
 
 func style_input_field(control: Control, font_size: int = 18) -> void:

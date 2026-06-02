@@ -139,7 +139,7 @@ func add_menu_title(text: String) -> void:
 	label.text = text
 	label.custom_minimum_size = Vector2(280, 32)
 	label.add_theme_font_size_override("font_size", 18)
-	label.add_theme_color_override("font_color", Color(0.20, 0.90, 1.00))
+	label.add_theme_color_override("font_color", Color.WHITE)
 	menu_list.add_child(label)
 
 
@@ -154,15 +154,15 @@ func create_button(text: String, font_size: int) -> Button:
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", Color.BLACK)
-	button.modulate = Color(0.90, 0.94, 1.0, 1.0)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.modulate = Color(0.16, 0.20, 0.30, 0.98)
 	button.focus_mode = Control.FOCUS_NONE
 	return button
 
 
 func create_action_button(text: String) -> Button:
 	var button: Button = create_button(text, 44)
-	button.self_modulate = Color(1.0, 1.0, 1.0, 0.96)
+	button.self_modulate = Color(0.10, 0.18, 0.28, 0.96)
 	return button
 
 
@@ -334,11 +334,11 @@ func _on_decrease_pressed() -> void:
 
 
 func _on_touch_button_down(button: Button) -> void:
-	button.modulate = Color(0.72, 0.92, 1.0, 1.0)
+	button.modulate = Color(0.20, 0.48, 0.68, 1.0)
 
 
 func _on_touch_button_up(button: Button) -> void:
-	button.modulate = Color(0.90, 0.94, 1.0, 1.0)
+	button.modulate = Color(0.16, 0.20, 0.30, 0.98)
 
 
 func _on_ar_status_changed(message: String) -> void:
