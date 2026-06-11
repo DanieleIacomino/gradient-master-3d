@@ -19,7 +19,11 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and event.pressed:
-		if select_from_screen_position(event.position):
+		var selection_position: Vector2 = event.position
+		if is_center_aim_mode():
+			selection_position = get_viewport().get_visible_rect().size * 0.5
+
+		if select_from_screen_position(selection_position):
 			get_viewport().set_input_as_handled()
 		return
 
@@ -76,3 +80,11 @@ func get_active_camera() -> Camera3D:
 			return ar_camera
 
 	return camera
+
+
+func is_center_aim_mode() -> bool:
+	if camera == null:
+		return false
+
+	var controller: Node = camera.get_parent()
+	return controller != null and "gyro_active" in controller and bool(controller.gyro_active)

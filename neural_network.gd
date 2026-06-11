@@ -232,7 +232,7 @@ func _process(delta: float) -> void:
 
 
 func update_crosshair_lock() -> void:
-	if crosshair_label == null or ui_mode or mobile_hud_enabled or not game_started or game_finished:
+	if crosshair_label == null or ui_mode or not game_started or game_finished:
 		return
 
 	if player_node != null and "looked_node" in player_node and player_node.looked_node != null:
@@ -286,6 +286,9 @@ func should_ignore_gameplay_shortcuts() -> bool:
 
 func set_ui_mode(enabled: bool) -> void:
 	ui_mode = enabled
+	if player_node != null and player_node.has_method("set_ui_mode"):
+		player_node.set_ui_mode(enabled)
+
 	if enabled:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
@@ -308,7 +311,6 @@ func set_ui_mode(enabled: bool) -> void:
 			game_started
 			and not enabled
 			and not game_finished
-			and not mobile_hud_enabled
 		)
 		crosshair_label.text = "+\nLOCK"
 		crosshair_label.modulate = ui_accent
@@ -2047,7 +2049,7 @@ func set_main_hud_visible(value: bool) -> void:
 		edit_button.visible = false
 
 	if crosshair_label != null:
-		crosshair_label.visible = value and not ui_mode and not mobile_hud_enabled
+		crosshair_label.visible = value and not ui_mode
 
 
 func show_tutorial_menu() -> void:
