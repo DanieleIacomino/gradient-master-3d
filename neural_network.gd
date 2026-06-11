@@ -1863,10 +1863,10 @@ func create_tutorial_menu() -> void:
 
 
 func create_tutorial_difficulty_buttons() -> void:
-	add_tutorial_label("DIFFICOLTA", Vector2(120, 495), Vector2(760, 32), 22)
+	add_tutorial_label("DIFFICOLTA", Vector2(120, 520), Vector2(760, 32), 22)
 
 	var labels: Array[String] = ["FACILE", "MEDIO", "DIFFICILE"]
-	var positions: Array[Vector2] = [Vector2(110, 535), Vector2(390, 535), Vector2(670, 535)]
+	var positions: Array[Vector2] = [Vector2(110, 555), Vector2(390, 555), Vector2(670, 555)]
 
 	for i in range(labels.size()):
 		var button := create_level_button(labels[i], positions[i])
@@ -2049,10 +2049,10 @@ func add_tutorial_label(text: String, position_value: Vector2, size_value: Vecto
 
 
 func create_level_buttons() -> void:
-	add_tutorial_label("AVVIO", Vector2(120, 370), Vector2(760, 32), 22)
+	add_tutorial_label("AVVIO", Vector2(120, 405), Vector2(760, 32), 22)
 
 	var labels: Array[String] = ["TUTORIAL", "LIVELLO 2", "LIVELLO 3"]
-	var positions: Array[Vector2] = [Vector2(110, 410), Vector2(390, 410), Vector2(670, 410)]
+	var positions: Array[Vector2] = [Vector2(110, 440), Vector2(390, 440), Vector2(670, 440)]
 
 	for i in range(labels.size()):
 		var button := create_level_button(labels[i], positions[i])
