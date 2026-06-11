@@ -195,11 +195,28 @@ func setup_mobile_gyro_ui() -> void:
 	recenter_button = Button.new()
 	recenter_button.name = "RecenterButton"
 	recenter_button.text = "RECENTER"
-	recenter_button.size = Vector2(130, 48)
+	recenter_button.size = Vector2(156, 58)
+	recenter_button.add_theme_font_size_override("font_size", 20)
+	recenter_button.add_theme_color_override("font_color", Color(0.03, 0.05, 0.08))
+	recenter_button.add_theme_color_override("font_hover_color", Color(0.03, 0.05, 0.08))
+	recenter_button.add_theme_color_override("font_pressed_color", Color(0.03, 0.05, 0.08))
+	var recenter_style := StyleBoxFlat.new()
+	recenter_style.bg_color = Color(0.98, 0.99, 1.0, 0.97)
+	recenter_style.border_color = Color(0.0, 0.48, 0.62, 0.9)
+	recenter_style.set_border_width_all(2)
+	recenter_style.corner_radius_top_left = 14
+	recenter_style.corner_radius_top_right = 14
+	recenter_style.corner_radius_bottom_left = 14
+	recenter_style.corner_radius_bottom_right = 14
+	recenter_style.shadow_color = Color(0.0, 0.0, 0.0, 0.22)
+	recenter_style.shadow_size = 6
+	recenter_button.add_theme_stylebox_override("normal", recenter_style)
+	recenter_button.add_theme_stylebox_override("hover", recenter_style)
+	recenter_button.add_theme_stylebox_override("pressed", recenter_style)
 	recenter_button.pressed.connect(recenter_view)
 	mobile_ui_layer.add_child(recenter_button)
 	recenter_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	recenter_button.position = Vector2(-150, 20)
+	recenter_button.position = Vector2(-176, 18)
 
 	gyro_debug_label = Label.new()
 	gyro_debug_label.name = "GyroDebugLabel"

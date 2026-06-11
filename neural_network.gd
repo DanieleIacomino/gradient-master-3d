@@ -321,6 +321,9 @@ func set_mobile_hud_enabled(enabled: bool) -> void:
 
 	if mobile_hud_enabled:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		apply_mobile_modal_styles()
+		center_tutorial_panel()
+		center_end_panel()
 
 		if player_node != null and "camera_input_enabled" in player_node:
 			player_node.camera_input_enabled = false
@@ -473,6 +476,61 @@ func style_button(button: Button, font_size: int = 20) -> void:
 	button.add_theme_font_size_override("font_size", font_size)
 	button.add_theme_color_override("font_color", Color.WHITE)
 	button.modulate = Color(0.16, 0.20, 0.30, 0.98)
+
+
+func make_mobile_surface_style(radius: int = 18, border_width: int = 2) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.98, 0.99, 1.0, 0.98)
+	style.border_color = Color(0.0, 0.48, 0.62, 0.9)
+	style.set_border_width_all(border_width)
+	style.corner_radius_top_left = radius
+	style.corner_radius_top_right = radius
+	style.corner_radius_bottom_left = radius
+	style.corner_radius_bottom_right = radius
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.25)
+	style.shadow_size = 8
+	return style
+
+
+func apply_mobile_style_recursive(root: Control) -> void:
+	for child in root.get_children():
+		if child is Panel:
+			var child_panel := child as Panel
+			child_panel.self_modulate = Color.WHITE
+			child_panel.add_theme_stylebox_override("panel", make_mobile_surface_style())
+		elif child is Button:
+			var child_button := child as Button
+			child_button.modulate = Color.WHITE
+			child_button.add_theme_color_override("font_color", Color(0.03, 0.05, 0.08))
+			child_button.add_theme_color_override("font_hover_color", Color(0.03, 0.05, 0.08))
+			child_button.add_theme_color_override("font_pressed_color", Color(0.03, 0.05, 0.08))
+			child_button.add_theme_stylebox_override("normal", make_mobile_surface_style(14, 2))
+			var pressed_style := make_mobile_surface_style(14, 3)
+			pressed_style.bg_color = Color(0.80, 0.95, 0.98, 1.0)
+			child_button.add_theme_stylebox_override("pressed", pressed_style)
+			child_button.add_theme_stylebox_override("hover", pressed_style)
+		elif child is Label:
+			var child_label := child as Label
+			var is_title: bool = "title" in str(child_label.name).to_lower()
+			child_label.add_theme_color_override(
+				"font_color",
+				Color(0.0, 0.48, 0.62) if is_title else Color(0.03, 0.05, 0.08)
+			)
+
+		if child is Control:
+			apply_mobile_style_recursive(child as Control)
+
+
+func apply_mobile_modal_styles() -> void:
+	if not mobile_hud_enabled:
+		return
+
+	for panel in [tutorial_panel, end_panel, guided_tutorial_panel]:
+		if panel == null:
+			continue
+		panel.self_modulate = Color.WHITE
+		panel.add_theme_stylebox_override("panel", make_mobile_surface_style(22, 2))
+		apply_mobile_style_recursive(panel)
 
 
 func style_input_field(control: Control, font_size: int = 18) -> void:
@@ -1257,7 +1315,7 @@ func setup_end_panel_ui() -> void:
 
 	end_panel.z_index = 20
 	end_panel.visible = false
-	end_panel.size = Vector2(620, 470)
+	end_panel.size = Vector2(700, 500)
 	style_panel_dark(end_panel)
 
 	end_title = get_or_create_label(end_panel, "EndTitle")
@@ -1267,30 +1325,30 @@ func setup_end_panel_ui() -> void:
 	var quit_button := get_or_create_button(end_panel, "QuitButton")
 
 	end_title.position = Vector2(0, 35)
-	end_title.size = Vector2(620, 75)
+	end_title.size = Vector2(700, 75)
 	end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	end_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	style_label_title(end_title, 56)
 
-	end_text.position = Vector2(35, 120)
-	end_text.size = Vector2(550, 230)
+	end_text.position = Vector2(55, 120)
+	end_text.size = Vector2(590, 240)
 	end_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	end_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	style_label_primary(end_text, 25)
 
-	retry_button.position = Vector2(45, 380)
-	retry_button.size = Vector2(165, 58)
+	retry_button.position = Vector2(55, 400)
+	retry_button.size = Vector2(180, 64)
 	style_button(retry_button, 23)
 	retry_button.pressed.connect(reset_level)
 
-	next_button.position = Vector2(228, 380)
-	next_button.size = Vector2(165, 58)
+	next_button.position = Vector2(260, 400)
+	next_button.size = Vector2(180, 64)
 	style_button(next_button, 23)
 	next_button.pressed.connect(go_to_next_level)
 
 	quit_button.text = "ESCI"
-	quit_button.position = Vector2(410, 380)
-	quit_button.size = Vector2(165, 58)
+	quit_button.position = Vector2(465, 400)
+	quit_button.size = Vector2(180, 64)
 	style_button(quit_button, 23)
 	quit_button.pressed.connect(quit_game)
 
@@ -1324,6 +1382,13 @@ func center_end_panel() -> void:
 		return
 
 	var screen_size: Vector2 = get_viewport().get_visible_rect().size
+	var max_size := screen_size - Vector2(40.0, 40.0)
+	var scale_factor: float = min(
+		1.0,
+		min(max_size.x / max(end_panel.size.x, 1.0), max_size.y / max(end_panel.size.y, 1.0))
+	)
+	end_panel.scale = Vector2.ONE * scale_factor
+	end_panel.pivot_offset = end_panel.size * 0.5
 	end_panel.position = screen_size * 0.5 - end_panel.size * 0.5
 
 
@@ -1331,14 +1396,16 @@ func show_end_panel() -> void:
 	set_ui_mode(true)
 	center_end_panel()
 	end_panel.visible = true
-	end_panel.scale = Vector2(0.75, 0.75)
+	var final_scale := end_panel.scale
+	end_panel.scale = final_scale * 0.82
 	end_panel.modulate = Color.WHITE
-	end_panel.self_modulate = Color(ui_panel_bg.r, ui_panel_bg.g, ui_panel_bg.b, 0.0)
+	var panel_color := Color.WHITE if mobile_hud_enabled else ui_panel_bg
+	end_panel.self_modulate = Color(panel_color.r, panel_color.g, panel_color.b, 0.0)
 
 	var tween := create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(end_panel, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_property(end_panel, "self_modulate:a", ui_panel_bg.a, 0.25)
+	tween.tween_property(end_panel, "scale", final_scale, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(end_panel, "self_modulate:a", panel_color.a, 0.25)
 
 
 func setup_edit_ui() -> void:
@@ -1758,22 +1825,22 @@ func create_tutorial_menu() -> void:
 	ui_root.add_child(tutorial_panel)
 
 	tutorial_panel.z_index = 40
-	tutorial_panel.size = Vector2(900, 780)
+	tutorial_panel.size = Vector2(1000, 650)
 	style_panel_dark(tutorial_panel)
 
 	tutorial_title = Label.new()
 	tutorial_panel.add_child(tutorial_title)
 	tutorial_title.text = "GRADIENT MASTER"
 	tutorial_title.position = Vector2(0, 25)
-	tutorial_title.size = Vector2(900, 70)
+	tutorial_title.size = Vector2(1000, 70)
 	tutorial_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tutorial_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	style_label_title(tutorial_title, 48)
 
 	tutorial_text = Label.new()
 	tutorial_panel.add_child(tutorial_text)
-	tutorial_text.position = Vector2(80, 110)
-	tutorial_text.size = Vector2(760, 315)
+	tutorial_text.position = Vector2(80, 100)
+	tutorial_text.size = Vector2(840, 265)
 	tutorial_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tutorial_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	style_label_primary(tutorial_text, 21)
@@ -1796,10 +1863,10 @@ func create_tutorial_menu() -> void:
 
 
 func create_tutorial_difficulty_buttons() -> void:
-	add_tutorial_label("DIFFICOLTA", Vector2(95, 650), Vector2(710, 32), 20)
+	add_tutorial_label("DIFFICOLTA", Vector2(120, 495), Vector2(760, 32), 22)
 
 	var labels: Array[String] = ["FACILE", "MEDIO", "DIFFICILE"]
-	var positions: Array[Vector2] = [Vector2(95, 700), Vector2(355, 700), Vector2(615, 700)]
+	var positions: Array[Vector2] = [Vector2(110, 535), Vector2(390, 535), Vector2(670, 535)]
 
 	for i in range(labels.size()):
 		var button := create_level_button(labels[i], positions[i])
@@ -1982,10 +2049,10 @@ func add_tutorial_label(text: String, position_value: Vector2, size_value: Vecto
 
 
 func create_level_buttons() -> void:
-	add_tutorial_label("AVVIO", Vector2(95, 465), Vector2(710, 32), 20)
+	add_tutorial_label("AVVIO", Vector2(120, 370), Vector2(760, 32), 22)
 
 	var labels: Array[String] = ["TUTORIAL", "LIVELLO 2", "LIVELLO 3"]
-	var positions: Array[Vector2] = [Vector2(95, 515), Vector2(355, 515), Vector2(615, 515)]
+	var positions: Array[Vector2] = [Vector2(110, 410), Vector2(390, 410), Vector2(670, 410)]
 
 	for i in range(labels.size()):
 		var button := create_level_button(labels[i], positions[i])
@@ -1998,8 +2065,8 @@ func create_level_buttons() -> void:
 
 
 func create_tutorial_exit_button() -> void:
-	var quit_button := create_level_button("ESCI GIOCO", Vector2(685, 25))
-	quit_button.size = Vector2(160, 50)
+	var quit_button := create_level_button("ESCI GIOCO", Vector2(805, 24))
+	quit_button.size = Vector2(165, 54)
 	tutorial_panel.add_child(quit_button)
 	quit_button.pressed.connect(quit_game)
 
@@ -2008,8 +2075,8 @@ func create_level_button(button_text: String, button_position: Vector2) -> Butto
 	var button := Button.new()
 	button.text = button_text
 	button.position = button_position
-	button.size = Vector2(190, 70)
-	style_button(button, 22)
+	button.size = Vector2(220, 64)
+	style_button(button, 24)
 	return button
 
 

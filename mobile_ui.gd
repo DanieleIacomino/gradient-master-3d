@@ -24,6 +24,11 @@ var menu_open: bool = false
 var layout_timer: float = 0.0
 var hud_timer: float = 0.0
 
+const MOBILE_SURFACE := Color(0.98, 0.99, 1.0, 0.97)
+const MOBILE_TEXT := Color(0.035, 0.055, 0.09, 1.0)
+const MOBILE_ACCENT := Color(0.0, 0.58, 0.72, 1.0)
+const MOBILE_BORDER := Color(0.0, 0.43, 0.58, 0.85)
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -57,7 +62,9 @@ func _process(delta: float) -> void:
 
 func build_ui() -> void:
 	top_bar = Panel.new()
-	top_bar.self_modulate = Color(0.04, 0.05, 0.09, 0.78)
+	var transparent_top_style := StyleBoxFlat.new()
+	transparent_top_style.bg_color = Color.TRANSPARENT
+	top_bar.add_theme_stylebox_override("panel", transparent_top_style)
 	add_child(top_bar)
 
 	menu_button = create_button("MENU", 20)
@@ -69,18 +76,18 @@ func build_ui() -> void:
 	top_bar.add_child(ar_button)
 
 	hud_panel = Panel.new()
-	hud_panel.self_modulate = Color(0.04, 0.05, 0.09, 0.72)
+	apply_panel_style(hud_panel, 18, 2)
 	add_child(hud_panel)
 
 	hud_label = Label.new()
 	hud_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hud_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hud_label.add_theme_font_size_override("font_size", 17)
-	hud_label.add_theme_color_override("font_color", Color.WHITE)
+	hud_label.add_theme_font_size_override("font_size", 23)
+	hud_label.add_theme_color_override("font_color", MOBILE_TEXT)
 	hud_panel.add_child(hud_label)
 
 	side_menu = Panel.new()
-	side_menu.self_modulate = Color(0.04, 0.05, 0.09, 0.94)
+	apply_panel_style(side_menu, 0, 0)
 	side_menu.visible = false
 	add_child(side_menu)
 
@@ -105,9 +112,46 @@ func build_ui() -> void:
 	status_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_toast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_toast.add_theme_font_size_override("font_size", 16)
-	status_toast.add_theme_color_override("font_color", Color(0.90, 0.96, 1.0))
+	status_toast.add_theme_font_size_override("font_size", 20)
+	status_toast.add_theme_color_override("font_color", MOBILE_TEXT)
+	status_toast.add_theme_stylebox_override("normal", make_surface_style(14, 1))
 	add_child(status_toast)
+
+
+func make_surface_style(radius: int, border_width: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = MOBILE_SURFACE
+	style.border_color = MOBILE_BORDER
+	style.set_border_width_all(border_width)
+	style.corner_radius_top_left = radius
+	style.corner_radius_top_right = radius
+	style.corner_radius_bottom_left = radius
+	style.corner_radius_bottom_right = radius
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.22)
+	style.shadow_size = 6
+	style.content_margin_left = 14.0
+	style.content_margin_right = 14.0
+	style.content_margin_top = 10.0
+	style.content_margin_bottom = 10.0
+	return style
+
+
+func apply_panel_style(panel: Panel, radius: int, border_width: int) -> void:
+	panel.self_modulate = Color.WHITE
+	panel.add_theme_stylebox_override("panel", make_surface_style(radius, border_width))
+
+
+func apply_button_style(button: Button, radius: int = 14) -> void:
+	button.add_theme_color_override("font_color", MOBILE_TEXT)
+	button.add_theme_color_override("font_hover_color", MOBILE_TEXT)
+	button.add_theme_color_override("font_pressed_color", MOBILE_TEXT)
+	button.add_theme_stylebox_override("normal", make_surface_style(radius, 2))
+	var hover_style := make_surface_style(radius, 3)
+	hover_style.bg_color = Color(0.90, 0.98, 1.0, 1.0)
+	button.add_theme_stylebox_override("hover", hover_style)
+	var pressed_style := make_surface_style(radius, 3)
+	pressed_style.bg_color = Color(0.78, 0.94, 0.98, 1.0)
+	button.add_theme_stylebox_override("pressed", pressed_style)
 
 
 func build_side_menu() -> void:
@@ -138,14 +182,14 @@ func add_menu_title(text: String) -> void:
 	var label: Label = Label.new()
 	label.text = text
 	label.custom_minimum_size = Vector2(280, 32)
-	label.add_theme_font_size_override("font_size", 18)
-	label.add_theme_color_override("font_color", Color.WHITE)
+	label.add_theme_font_size_override("font_size", 21)
+	label.add_theme_color_override("font_color", MOBILE_ACCENT)
 	menu_list.add_child(label)
 
 
 func add_menu_button(text: String, callback: Callable) -> void:
-	var button: Button = create_button(text, 18)
-	button.custom_minimum_size = Vector2(280, 54)
+	var button: Button = create_button(text, 20)
+	button.custom_minimum_size = Vector2(280, 58)
 	button.pressed.connect(callback)
 	menu_list.add_child(button)
 
@@ -154,15 +198,14 @@ func create_button(text: String, font_size: int) -> Button:
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", Color.WHITE)
-	button.modulate = Color(0.16, 0.20, 0.30, 0.98)
+	apply_button_style(button)
 	button.focus_mode = Control.FOCUS_NONE
 	return button
 
 
 func create_action_button(text: String) -> Button:
-	var button: Button = create_button(text, 44)
-	button.self_modulate = Color(0.10, 0.18, 0.28, 0.96)
+	var button: Button = create_button(text, 52)
+	apply_button_style(button, 22)
 	return button
 
 
@@ -197,9 +240,9 @@ func update_mobile_mode() -> void:
 
 func update_layout() -> void:
 	var size: Vector2 = get_viewport().get_visible_rect().size
-	var margin: float = 18.0
-	var top_height: float = 78.0
-	var action_size: float = clampf(size.x * 0.20, 92.0, 124.0)
+	var margin: float = 20.0
+	var top_height: float = 84.0
+	var action_size: float = clampf(size.y * 0.15, 102.0, 126.0)
 	var action_y: float = size.y - action_size - margin
 	var menu_width: float = minf(size.x * 0.82, 380.0)
 
@@ -207,15 +250,15 @@ func update_layout() -> void:
 	top_bar.size = Vector2(size.x, top_height)
 
 	menu_button.position = Vector2(margin, 12.0)
-	menu_button.size = Vector2(110.0, 54.0)
+	menu_button.size = Vector2(142.0, 60.0)
 
-	ar_button.size = Vector2(minf(210.0, size.x - 150.0), 54.0)
+	ar_button.size = Vector2(minf(230.0, size.x - 190.0), 60.0)
 	ar_button.position = Vector2(size.x - ar_button.size.x - margin, 12.0)
 
-	hud_panel.position = Vector2(margin, top_height + 10.0)
-	hud_panel.size = Vector2(size.x - margin * 2.0, 112.0)
-	hud_label.position = Vector2(16.0, 10.0)
-	hud_label.size = hud_panel.size - Vector2(32.0, 20.0)
+	hud_panel.position = Vector2(margin, top_height + 12.0)
+	hud_panel.size = Vector2(size.x - margin * 2.0, 124.0)
+	hud_label.position = Vector2(20.0, 10.0)
+	hud_label.size = hud_panel.size - Vector2(40.0, 20.0)
 
 	side_menu.position = Vector2.ZERO
 	side_menu.size = Vector2(menu_width, size.y)
@@ -228,8 +271,8 @@ func update_layout() -> void:
 	plus_button.position = Vector2(size.x - action_size - margin, action_y)
 	plus_button.size = Vector2(action_size, action_size)
 
-	status_toast.position = Vector2(margin + action_size + 12.0, size.y - 74.0)
-	status_toast.size = Vector2(size.x - (margin + action_size + 12.0) * 2.0, 46.0)
+	status_toast.position = Vector2(margin + action_size + 18.0, size.y - 82.0)
+	status_toast.size = Vector2(size.x - (margin + action_size + 18.0) * 2.0, 56.0)
 
 
 func update_hud() -> void:
@@ -334,11 +377,11 @@ func _on_decrease_pressed() -> void:
 
 
 func _on_touch_button_down(button: Button) -> void:
-	button.modulate = Color(0.20, 0.48, 0.68, 1.0)
+	button.modulate = Color(0.86, 0.98, 1.0, 1.0)
 
 
 func _on_touch_button_up(button: Button) -> void:
-	button.modulate = Color(0.16, 0.20, 0.30, 0.98)
+	button.modulate = Color.WHITE
 
 
 func _on_ar_status_changed(message: String) -> void:
