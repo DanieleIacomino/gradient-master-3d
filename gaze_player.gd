@@ -166,6 +166,13 @@ func request_looked_node_change(direction: int) -> bool:
 	return bool(looked_node.decrease_weight())
 
 
+func request_center_aim_change(direction: int) -> bool:
+	# Refresh the raycast at button-press time so mobile controls always use
+	# the node currently under the center reticle, without a prior screen tap.
+	update_gaze_target()
+	return request_looked_node_change(direction)
+
+
 func update_gaze_target() -> void:
 	var viewport := get_viewport()
 	var screen_center := viewport.get_visible_rect().size * 0.5

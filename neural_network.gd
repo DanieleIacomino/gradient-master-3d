@@ -317,7 +317,6 @@ func set_ui_mode(enabled: bool) -> void:
 		player_node.camera_input_enabled = (
 			(not enabled)
 			and gameplay_camera_input_enabled
-			and not mobile_hud_enabled
 		)
 
 	if crosshair_label != null:
@@ -334,12 +333,14 @@ func set_mobile_hud_enabled(enabled: bool) -> void:
 	mobile_hud_enabled = enabled
 
 	if mobile_hud_enabled:
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		apply_mobile_modal_styles()
 		center_tutorial_panel()
 		center_end_panel()
 
-		if player_node != null and "camera_input_enabled" in player_node:
+		# The same HUD is used on desktop, but only Android uses touch/gyro input.
+		if OS.has_feature("android"):
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		if OS.has_feature("android") and player_node != null and "camera_input_enabled" in player_node:
 			player_node.camera_input_enabled = false
 
 	set_main_hud_visible(game_started and not game_finished)
@@ -451,6 +452,12 @@ func increase_selected_node() -> bool:
 
 func decrease_selected_node() -> bool:
 	return request_node_change(get_active_input_node(), -1)
+
+
+func change_aimed_node(direction: int) -> bool:
+	if player_node == null or not player_node.has_method("request_center_aim_change"):
+		return false
+	return bool(player_node.request_center_aim_change(direction))
 
 
 func request_node_change(node: Node3D, direction: int) -> bool:

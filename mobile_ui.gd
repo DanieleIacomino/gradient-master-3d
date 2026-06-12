@@ -10,7 +10,7 @@ var ar_manager: Node
 
 var top_bar: Panel
 var menu_button: Button
-var ar_button: Button
+var title_label: Label
 var hud_panel: Panel
 var hud_label: Label
 var side_menu: Panel
@@ -72,9 +72,13 @@ func build_ui() -> void:
 	menu_button.pressed.connect(toggle_menu)
 	top_bar.add_child(menu_button)
 
-	ar_button = create_button("ATTIVA RETE", 18)
-	ar_button.pressed.connect(_on_activate_network_pressed)
-	top_bar.add_child(ar_button)
+	title_label = Label.new()
+	title_label.text = "GRADIENT MASTER"
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_label.add_theme_font_size_override("font_size", 24)
+	title_label.add_theme_color_override("font_color", MOBILE_ACCENT)
+	top_bar.add_child(title_label)
 
 	hud_panel = Panel.new()
 	apply_panel_style(hud_panel, 18, 2)
@@ -217,13 +221,8 @@ func create_action_button(text: String) -> Button:
 
 
 func should_use_mobile_mode() -> bool:
-	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
-	return (
-		force_mobile_ui
-		or OS.get_name() == "Android"
-		or viewport_size.y > viewport_size.x
-		or viewport_size.x <= mobile_breakpoint
-	)
+	# The visual HUD is shared by desktop and mobile. Input mode remains platform-specific.
+	return true
 
 
 func update_mobile_mode() -> void:
@@ -261,8 +260,8 @@ func update_layout() -> void:
 	menu_button.position = Vector2(margin, 12.0)
 	menu_button.size = Vector2(142.0, 60.0)
 
-	ar_button.size = Vector2(minf(230.0, size.x - 190.0), 60.0)
-	ar_button.position = Vector2(size.x - ar_button.size.x - margin, 12.0)
+	title_label.size = Vector2(minf(360.0, size.x - 190.0), 60.0)
+	title_label.position = Vector2(size.x - title_label.size.x - margin, 12.0)
 
 	hud_panel.position = Vector2(margin, top_height + 12.0)
 	hud_panel.size = Vector2(size.x - margin * 2.0, 124.0)
@@ -334,16 +333,6 @@ func is_blocking_modal_open() -> bool:
 	)
 
 
-func _on_activate_network_pressed() -> void:
-	close_menu()
-
-	if ar_manager != null and ar_manager.has_method("activate_network"):
-		var message: String = ar_manager.activate_network()
-		show_toast(message)
-	else:
-		show_toast("AR manager non disponibile")
-
-
 func _on_tutorial_pressed() -> void:
 	close_menu()
 	if neural_network != null and neural_network.has_method("start_guided_tutorial"):
@@ -387,15 +376,15 @@ func _on_main_menu_pressed() -> void:
 
 
 func _on_increase_pressed() -> void:
-	if neural_network != null and neural_network.has_method("increase_selected_node"):
-		if not bool(neural_network.increase_selected_node()):
-			show_toast("Tocca prima un nodo INPUT")
+	if neural_network != null and neural_network.has_method("change_aimed_node"):
+		if not bool(neural_network.change_aimed_node(1)):
+			show_toast("Mira un nodo INPUT")
 
 
 func _on_decrease_pressed() -> void:
-	if neural_network != null and neural_network.has_method("decrease_selected_node"):
-		if not bool(neural_network.decrease_selected_node()):
-			show_toast("Tocca prima un nodo INPUT")
+	if neural_network != null and neural_network.has_method("change_aimed_node"):
+		if not bool(neural_network.change_aimed_node(-1)):
+			show_toast("Mira un nodo INPUT")
 
 
 func _on_touch_button_down(button: Button) -> void:
