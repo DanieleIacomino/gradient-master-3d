@@ -14,6 +14,7 @@ var ar_button: Button
 var hud_panel: Panel
 var hud_label: Label
 var side_menu: Panel
+var menu_scroll: ScrollContainer
 var menu_list: VBoxContainer
 var minus_button: Button
 var plus_button: Button
@@ -91,9 +92,15 @@ func build_ui() -> void:
 	side_menu.visible = false
 	add_child(side_menu)
 
+	menu_scroll = ScrollContainer.new()
+	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	menu_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	side_menu.add_child(menu_scroll)
+
 	menu_list = VBoxContainer.new()
 	menu_list.add_theme_constant_override("separation", 10)
-	side_menu.add_child(menu_list)
+	menu_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_scroll.add_child(menu_list)
 	build_side_menu()
 
 	minus_button = create_action_button("-")
@@ -224,11 +231,13 @@ func update_mobile_mode() -> void:
 	var mode_changed: bool = next_mobile_mode != mobile_mode_enabled
 
 	mobile_mode_enabled = next_mobile_mode
-	top_bar.visible = mobile_mode_enabled
-	hud_panel.visible = mobile_mode_enabled
-	minus_button.visible = mobile_mode_enabled
-	plus_button.visible = mobile_mode_enabled
-	status_toast.visible = mobile_mode_enabled
+	var modal_open: bool = is_blocking_modal_open()
+	top_bar.visible = mobile_mode_enabled and not modal_open
+	hud_panel.visible = mobile_mode_enabled and not modal_open and not menu_open
+	minus_button.visible = mobile_mode_enabled and not modal_open and not menu_open
+	plus_button.visible = mobile_mode_enabled and not modal_open and not menu_open
+	status_toast.visible = mobile_mode_enabled and not modal_open and not menu_open
+	side_menu.visible = mobile_mode_enabled and menu_open and not modal_open
 
 	if not mobile_mode_enabled:
 		menu_open = false
@@ -260,10 +269,13 @@ func update_layout() -> void:
 	hud_label.position = Vector2(20.0, 10.0)
 	hud_label.size = hud_panel.size - Vector2(40.0, 20.0)
 
-	side_menu.position = Vector2.ZERO
-	side_menu.size = Vector2(menu_width, size.y)
-	menu_list.position = Vector2(22.0, 28.0)
-	menu_list.size = Vector2(menu_width - 44.0, size.y - 56.0)
+	var side_top: float = top_height + 8.0
+	var side_bottom: float = action_y - 12.0
+	side_menu.position = Vector2(margin, side_top)
+	side_menu.size = Vector2(menu_width, maxf(180.0, side_bottom - side_top))
+	menu_scroll.position = Vector2(14.0, 16.0)
+	menu_scroll.size = side_menu.size - Vector2(28.0, 32.0)
+	menu_list.custom_minimum_size = Vector2(menu_scroll.size.x - 18.0, 0.0)
 
 	minus_button.position = Vector2(margin, action_y)
 	minus_button.size = Vector2(action_size, action_size)
@@ -305,11 +317,21 @@ func update_hud() -> void:
 func toggle_menu() -> void:
 	menu_open = not menu_open
 	side_menu.visible = mobile_mode_enabled and menu_open
+	update_mobile_mode()
 
 
 func close_menu() -> void:
 	menu_open = false
 	side_menu.visible = false
+	update_mobile_mode()
+
+
+func is_blocking_modal_open() -> bool:
+	return (
+		neural_network != null
+		and neural_network.has_method("is_blocking_mobile_modal_open")
+		and bool(neural_network.is_blocking_mobile_modal_open())
+	)
 
 
 func _on_activate_network_pressed() -> void:

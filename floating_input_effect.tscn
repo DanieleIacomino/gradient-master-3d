@@ -1,0 +1,14 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://floating_input_effect.gd" id="1_effect"]
+
+[node name="FloatingInputEffect" type="Node3D"]
+script = ExtResource("1_effect")
+
+[node name="Label3D" type="Label3D" parent="."]
+font_size = 96
+outline_size = 18
+billboard = 1
+no_depth_test = true
+fixed_size = true
+text = "+"

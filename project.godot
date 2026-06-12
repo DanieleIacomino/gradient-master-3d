@@ -46,3 +46,8 @@ textures/vram_compression/import_etc2_astc=true
 [xr]
 
 shaders/enabled=true
+
+[xr/openxr]
+
+enabled=false
+enabled.openxr=true

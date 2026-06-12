@@ -4,6 +4,7 @@ extends Node3D
 @export var max_pitch_degrees: float = 70.0
 @export var ray_length: float = 100.0
 @export var camera_input_enabled: bool = false
+@export var neural_network_path: NodePath
 
 @export_category("Mobile Gyroscope")
 @export var use_mobile_gyro: bool = false
@@ -17,6 +18,7 @@ extends Node3D
 @export var show_gyro_debug: bool = false
 
 @onready var camera: Camera3D = $Camera3D
+@onready var neural_network: Node = get_node_or_null(neural_network_path)
 
 var pitch: float = 0.0
 var yaw: float = 0.0
@@ -60,13 +62,6 @@ func _input(event: InputEvent) -> void:
 			return
 
 		interact_with_looked_node(event.button_index)
-
-	if event is InputEventKey and event.pressed and looked_node != null:
-		if event.keycode == KEY_E:
-			looked_node.increase_weight()
-		elif event.keycode == KEY_Q:
-			looked_node.decrease_weight()
-
 
 func _unhandled_input(event: InputEvent) -> void:
 	if ui_input_blocked or not gyro_active:
@@ -154,13 +149,21 @@ func get_control_mode() -> String:
 
 
 func interact_with_looked_node(button_index: int) -> void:
-	if looked_node == null:
-		return
-
 	if button_index == MOUSE_BUTTON_LEFT:
-		looked_node.increase_weight()
+		request_looked_node_change(1)
 	elif button_index == MOUSE_BUTTON_RIGHT:
-		looked_node.decrease_weight()
+		request_looked_node_change(-1)
+
+
+func request_looked_node_change(direction: int) -> bool:
+	if neural_network != null and neural_network.has_method("request_node_change"):
+		return bool(neural_network.request_node_change(looked_node, direction))
+
+	if looked_node == null:
+		return false
+	if direction >= 0:
+		return bool(looked_node.increase_weight())
+	return bool(looked_node.decrease_weight())
 
 
 func update_gaze_target() -> void:

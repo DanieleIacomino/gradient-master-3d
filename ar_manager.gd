@@ -8,6 +8,7 @@ signal status_changed(message: String)
 @export var xr_origin_path: NodePath
 @export var xr_camera_path: NodePath
 @export var ar_network_root_path: NodePath
+@export var world_environment_path: NodePath
 @export var fallback_distance: float = 1.5
 @export var network_scale: float = 0.34
 @export var simulated_network_scale: float = 0.46
@@ -26,6 +27,8 @@ var network_active: bool = false
 var simulated_mode: bool = true
 var plane_detection_available: bool = false
 var xr_interface: XRInterface
+var world_environment: WorldEnvironment
+var previous_vsync_mode: int = DisplayServer.VSYNC_ENABLED
 var original_network_transform: Transform3D
 var original_network_scale: Vector3 = Vector3.ONE
 var has_original_network_transform: bool = false
@@ -43,6 +46,7 @@ func _ready() -> void:
 	xr_origin = get_node_or_null(xr_origin_path) as XROrigin3D
 	xr_camera = get_node_or_null(xr_camera_path) as XRCamera3D
 	ar_network_root = get_node_or_null(ar_network_root_path) as Node3D
+	world_environment = get_node_or_null(world_environment_path) as WorldEnvironment
 
 	if standard_camera == null and player != null:
 		standard_camera = player.get_node_or_null("Camera3D") as Camera3D
@@ -59,6 +63,14 @@ func activate_network() -> String:
 		return "Rete non disponibile"
 
 	request_android_camera_permission()
+	if network_active:
+		if not simulated_mode and plane_detection_available and position_network_on_detected_plane():
+			status_changed.emit("Rete riposizionata sulla superficie")
+			return "Rete riposizionata sulla superficie"
+		position_network_in_front_of_active_camera()
+		var reposition_message := "Rete riposizionata davanti alla camera"
+		status_changed.emit(reposition_message)
+		return reposition_message
 
 	if neural_network.has_method("ensure_game_started_for_mobile"):
 		neural_network.ensure_game_started_for_mobile()
@@ -101,6 +113,8 @@ func deactivate_network() -> void:
 
 	if xr_interface != null and xr_interface.is_initialized():
 		get_viewport().use_xr = false
+		get_viewport().transparent_bg = false
+		DisplayServer.window_set_vsync_mode(previous_vsync_mode)
 
 	if xr_origin != null:
 		xr_origin.visible = false
@@ -155,6 +169,8 @@ func try_initialize_ar() -> bool:
 				standard_camera.current = true
 			return false
 
+	previous_vsync_mode = DisplayServer.window_get_vsync_mode()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	get_viewport().use_xr = true
 	if xr_origin != null:
 		xr_origin.visible = true
@@ -204,13 +220,33 @@ func enable_camera_background_if_available() -> void:
 	if xr_interface == null or simulated_mode:
 		return
 
-	if xr_interface.has_method("set_environment_blend_mode"):
-		xr_interface.call("set_environment_blend_mode", 1)
+	var supported_modes := xr_interface.get_supported_environment_blend_modes()
+	var selected_mode: int = XRInterface.XR_ENV_BLEND_MODE_OPAQUE
 
-	if xr_interface.has_method("is_passthrough_supported"):
-		var passthrough_supported: bool = bool(xr_interface.call("is_passthrough_supported"))
-		if passthrough_supported and xr_interface.has_method("start_passthrough"):
-			xr_interface.call("start_passthrough")
+	if XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND in supported_modes:
+		selected_mode = XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND
+		get_viewport().transparent_bg = true
+	elif XRInterface.XR_ENV_BLEND_MODE_ADDITIVE in supported_modes:
+		selected_mode = XRInterface.XR_ENV_BLEND_MODE_ADDITIVE
+		get_viewport().transparent_bg = false
+	else:
+		get_viewport().transparent_bg = false
+
+	xr_interface.set_environment_blend_mode(selected_mode)
+	configure_environment_for_blend_mode(selected_mode)
+
+
+func configure_environment_for_blend_mode(blend_mode: int) -> void:
+	if world_environment == null or world_environment.environment == null:
+		return
+
+	var environment := world_environment.environment
+	if blend_mode == XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND:
+		environment.background_mode = Environment.BG_COLOR
+		environment.background_color = Color(0.0, 0.0, 0.0, 0.0)
+	elif blend_mode == XRInterface.XR_ENV_BLEND_MODE_ADDITIVE:
+		environment.background_mode = Environment.BG_COLOR
+		environment.background_color = Color.BLACK
 
 
 func request_plane_detection_if_available() -> void:

@@ -1,6 +1,6 @@
 extends Node3D
 
-signal weight_changed(changed_node)
+signal weight_changed(changed_node, direction)
 
 @export var weight: float = 0.0
 @export var secret_bias: float = 0.0
@@ -28,22 +28,43 @@ func get_effective_value() -> float:
 	return weight + secret_bias
 
 
-func increase_weight() -> void:
+func increase_weight() -> bool:
 	if not is_interactive:
-		return
+		return false
 
 	weight = clamp(weight + weight_step, min_weight, max_weight)
 	update_visual()
-	weight_changed.emit(self)
+	weight_changed.emit(self, 1)
+	return true
 
 
-func decrease_weight() -> void:
+func decrease_weight() -> bool:
 	if not is_interactive:
-		return
+		return false
 
 	weight = clamp(weight - weight_step, min_weight, max_weight)
 	update_visual()
-	weight_changed.emit(self)
+	weight_changed.emit(self, -1)
+	return true
+
+
+func play_input_arrival_feedback(direction: int) -> void:
+	if mesh == null:
+		return
+
+	var flash_color := Color(0.1, 1.0, 0.55) if direction > 0 else Color(1.0, 0.35, 0.25)
+	var flash := OmniLight3D.new()
+	flash.light_color = flash_color
+	flash.light_energy = 1.8
+	flash.omni_range = 1.4
+	add_child(flash)
+
+	mesh.scale = Vector3.ONE
+	var tween := create_tween()
+	tween.tween_property(mesh, "scale", Vector3(1.18, 1.18, 1.18), 0.09).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(mesh, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_SINE)
+	tween.parallel().tween_property(flash, "light_energy", 0.0, 0.23)
+	tween.finished.connect(flash.queue_free)
 
 
 func play_success_feedback() -> void:
@@ -153,6 +174,10 @@ func _on_input_event(
 		return
 
 	if event is InputEventMouseButton and event.pressed:
+		# Con il mouse catturato l'interazione passa dal mirino del player.
+		# Con il cursore visibile resta attivo il click diretto sull'Area3D.
+		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+			return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			increase_weight()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
