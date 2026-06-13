@@ -7,8 +7,8 @@
 [ext_resource type="Script" uid="uid://kxl2t3o1j8tk" path="res://crosshair.gd" id="5_7mycd"]
 [ext_resource type="Script" uid="uid://dutdk1xeqdo62" path="res://gaze_player.gd" id="5_lquwl"]
 [ext_resource type="AudioStream" uid="uid://16sx5gxmant0" path="res://audio/Lightless Dawn.mp3" id="7_272bh"]
-[ext_resource type="Script" uid="uid://b3lscr5qccwd1" path="res://ar_manager.gd" id="8_ar"]
-[ext_resource type="Script" uid="uid://dlajncbpyduvk" path="res://touch_input_manager.gd" id="9_touch"]
+[ext_resource type="Script" path="res://ar_manager.gd" id="8_ar"]
+[ext_resource type="Script" path="res://touch_input_manager.gd" id="9_touch"]
 [ext_resource type="Script" uid="uid://b7sdwui1kbevp" path="res://mobile_ui.gd" id="10_mobile"]
 
 [sub_resource type="Environment" id="Environment_7dm0k"]
