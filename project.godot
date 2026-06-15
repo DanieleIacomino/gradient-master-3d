@@ -15,9 +15,22 @@ run/main_scene="uid://dmi5mhg7e3hix"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=6
+
 [dotnet]
 
 project/assembly_name="Gradient_master_3D"
+
+[input_devices]
+
+sensors/enable_gyroscope=true
+pointing/emulate_touch_from_mouse=true
 
 [physics]
 
@@ -29,3 +42,12 @@ rendering_device/driver.windows="d3d12"
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
+
+[xr]
+
+shaders/enabled=true
+
+[xr/openxr]
+
+enabled=false
+enabled.openxr=true

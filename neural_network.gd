@@ -1,5 +1,7 @@
 extends Node3D
 
+const FLOATING_INPUT_EFFECT_SCENE := preload("res://floating_input_effect.tscn")
+
 @export var neural_node_scene: PackedScene
 @export var connection_scene: PackedScene
 @export var pulse_scene: PackedScene
@@ -98,6 +100,7 @@ var instability_fill: ColorRect
 var instability_value_label: Label
 
 var tutorial_panel: Panel
+var modal_overlay: ColorRect
 var tutorial_title: Label
 var tutorial_text: Label
 var level_buttons: Array[Button] = []
@@ -106,6 +109,10 @@ var guided_tutorial_panel: Panel
 var guided_tutorial_title: Label
 var guided_tutorial_text: Label
 var guided_tutorial_footer: Label
+var guided_tutorial_back_button: Button
+var guided_tutorial_next_button: Button
+var guided_tutorial_skip_button: Button
+var guided_tutorial_close_button: Button
 var guided_tutorial_active: bool = false
 var guided_tutorial_step: int = 0
 var guided_tutorial_marker: MeshInstance3D
@@ -144,6 +151,7 @@ var current_difficulty: String = "MEDIO"
 var minimum_solver_moves: int = -1
 var last_solver_result: Dictionary = {}
 var ui_mode: bool = true
+var mobile_hud_enabled: bool = false
 
 var ui_dark_bg := Color(0.05, 0.06, 0.10, 0.94)
 var ui_panel_bg := Color(0.10, 0.11, 0.18, 0.96)
@@ -181,11 +189,13 @@ var network_base_position: Vector3 = Vector3.ZERO
 var network_float_time: float = 0.0
 var network_intro_finished: bool = false
 var network_intro_tween: Tween
+var selected_input_node: Node3D
 
 
 func _ready() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	setup_input_actions()
 
 	if neural_node_scene == null:
 		push_error("Manca Neural Node Scene nell'Inspector")
@@ -199,6 +209,7 @@ func _ready() -> void:
 	load_presets_from_disk()
 	setup_network_root()
 	setup_main_hud_ui()
+	setup_modal_overlay()
 	setup_end_panel_ui()
 	setup_edit_ui()
 	create_tutorial_menu()
@@ -208,6 +219,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	update_modal_overlay_layout()
 	update_crosshair_lock()
 
 	if network_float_enabled and network_intro_finished and game_started and not game_finished and network_root != null:
@@ -249,7 +261,11 @@ func _input(event: InputEvent) -> void:
 		if should_ignore_gameplay_shortcuts():
 			return
 
-		if event.keycode == KEY_R:
+		if event.is_action_pressed("increase_node") and game_started and not game_finished:
+			increase_selected_node()
+		elif event.is_action_pressed("decrease_node") and game_started and not game_finished:
+			decrease_selected_node()
+		elif event.keycode == KEY_R:
 			reset_level()
 		elif event.keycode == KEY_ESCAPE:
 			show_tutorial_menu()
@@ -284,6 +300,9 @@ func should_ignore_gameplay_shortcuts() -> bool:
 
 func set_ui_mode(enabled: bool) -> void:
 	ui_mode = enabled
+	if player_node != null and player_node.has_method("set_ui_mode"):
+		player_node.set_ui_mode(enabled)
+
 	if enabled:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
@@ -295,12 +314,213 @@ func set_ui_mode(enabled: bool) -> void:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	if player_node != null and "camera_input_enabled" in player_node:
-		player_node.camera_input_enabled = (not enabled) and gameplay_camera_input_enabled
+		player_node.camera_input_enabled = (
+			(not enabled)
+			and gameplay_camera_input_enabled
+		)
 
 	if crosshair_label != null:
-		crosshair_label.visible = game_started and not enabled and not game_finished
+		crosshair_label.visible = (
+			game_started
+			and not enabled
+			and not game_finished
+		)
 		crosshair_label.text = "+\nLOCK"
 		crosshair_label.modulate = ui_accent
+
+
+func set_mobile_hud_enabled(enabled: bool) -> void:
+	mobile_hud_enabled = enabled
+
+	if mobile_hud_enabled:
+		apply_mobile_modal_styles()
+		center_tutorial_panel()
+		center_end_panel()
+
+		# The same HUD is used on desktop, but only Android uses touch/gyro input.
+		if OS.has_feature("android"):
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		if OS.has_feature("android") and player_node != null and "camera_input_enabled" in player_node:
+			player_node.camera_input_enabled = false
+
+	set_main_hud_visible(game_started and not game_finished)
+	update_tutorial_instruction_text()
+
+
+func setup_modal_overlay() -> void:
+	modal_overlay = ColorRect.new()
+	modal_overlay.name = "ModalOverlay"
+	modal_overlay.color = Color(0.0, 0.0, 0.0, 0.48)
+	# L'overlay e solo visivo. Il blocco del gameplay e gia gestito da ui_mode;
+	# intercettare il mouse qui renderebbe non cliccabili i menu desktop.
+	modal_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	modal_overlay.z_index = 18
+	modal_overlay.visible = false
+	ui_root.add_child(modal_overlay)
+	update_modal_overlay_layout()
+
+
+func update_modal_overlay_layout() -> void:
+	if modal_overlay == null:
+		return
+	modal_overlay.position = Vector2.ZERO
+	modal_overlay.size = get_viewport().get_visible_rect().size
+
+
+func setup_input_actions() -> void:
+	ensure_key_input_action("increase_node", KEY_E)
+	ensure_key_input_action("decrease_node", KEY_Q)
+	ensure_key_input_action("tutorial_next", KEY_SPACE)
+	ensure_key_input_action("open_menu", KEY_ESCAPE)
+	if not InputMap.has_action("activate_network"):
+		InputMap.add_action("activate_network")
+
+
+func ensure_key_input_action(action_name: StringName, keycode: Key) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+
+	for existing_event in InputMap.action_get_events(action_name):
+		if existing_event is InputEventKey and existing_event.keycode == keycode:
+			return
+
+	var key_event := InputEventKey.new()
+	key_event.keycode = keycode
+	InputMap.action_add_event(action_name, key_event)
+
+
+func is_blocking_mobile_modal_open() -> bool:
+	return modal_overlay != null and modal_overlay.visible
+
+
+func set_modal_overlay_visible(value: bool) -> void:
+	if modal_overlay != null:
+		modal_overlay.visible = value
+
+
+func ensure_game_started_for_mobile() -> void:
+	if not game_started:
+		start_level(0)
+	elif game_finished:
+		reset_level()
+
+
+func is_game_active() -> bool:
+	return game_started and not game_finished
+
+
+func select_interactive_node(node: Node) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+
+	if not input_nodes.has(node):
+		return false
+
+	if "is_interactive" in node and not bool(node.is_interactive):
+		return false
+
+	selected_input_node = node as Node3D
+
+	if status_label != null and not game_finished:
+		status_label.text = str(node.node_name) + " SELECTED"
+
+	return true
+
+
+func clear_selected_input_node() -> void:
+	selected_input_node = null
+
+
+func get_active_input_node() -> Node3D:
+	if selected_input_node != null and is_instance_valid(selected_input_node):
+		return selected_input_node
+
+	if player_node != null and "looked_node" in player_node:
+		var looked_node: Node = player_node.looked_node
+		if looked_node != null and is_instance_valid(looked_node) and input_nodes.has(looked_node):
+			return looked_node as Node3D
+
+	if input_nodes.size() == 1:
+		return input_nodes[0]
+
+	return null
+
+
+func increase_selected_node() -> bool:
+	return request_node_change(get_active_input_node(), 1)
+
+
+func decrease_selected_node() -> bool:
+	return request_node_change(get_active_input_node(), -1)
+
+
+func change_aimed_node(direction: int) -> bool:
+	if player_node == null or not player_node.has_method("request_center_aim_change"):
+		return false
+	return bool(player_node.request_center_aim_change(direction))
+
+
+func request_node_change(node: Node3D, direction: int) -> bool:
+	if node == null or not is_instance_valid(node) or not input_nodes.has(node):
+		set_mobile_status_message("Nessun nodo INPUT mirato")
+		play_invalid_input_feedback()
+		return false
+
+	selected_input_node = node
+	if direction >= 0:
+		return bool(node.increase_weight())
+	return bool(node.decrease_weight())
+
+
+func set_mobile_status_message(message: String) -> void:
+	if status_label != null and not game_finished:
+		status_label.text = message
+
+
+func get_mobile_hud_snapshot() -> Dictionary:
+	var level_name := "MENU"
+	if not current_level.is_empty() and current_level.has("name"):
+		level_name = str(current_level["name"])
+
+	var selected_name := "nessun input"
+	var active_node := get_active_input_node()
+	if active_node != null and is_instance_valid(active_node):
+		selected_name = str(active_node.node_name)
+
+	return {
+		"level": level_name,
+		"difficulty": current_difficulty,
+		"target": snapped(target_value, 0.01),
+		"output": snapped(current_output, 0.01),
+		"error": snapped(abs(target_value - current_output), 0.01),
+		"moves": moves_used,
+		"max_moves": max_moves,
+		"status": status_label.text if status_label != null else "",
+		"selected": selected_name,
+		"game_started": game_started,
+		"game_finished": game_finished,
+		"debug": debug_network
+	}
+
+
+func get_level_count() -> int:
+	return level_configs.size()
+
+
+func set_debug_enabled(enabled: bool) -> void:
+	debug_network = enabled
+
+
+func toggle_debug_network() -> bool:
+	debug_network = not debug_network
+	return debug_network
+
+
+func toggle_edit_panel() -> void:
+	if edit_panel != null and edit_panel.visible:
+		hide_edit_panel()
+	else:
+		show_edit_panel()
 
 
 func style_panel_dark(panel: Panel) -> void:
@@ -325,8 +545,63 @@ func style_label_title(label: Label, font_size: int = 36) -> void:
 
 func style_button(button: Button, font_size: int = 20) -> void:
 	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", Color.BLACK)
-	button.modulate = Color(0.90, 0.94, 1.0, 1.0)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.modulate = Color(0.16, 0.20, 0.30, 0.98)
+
+
+func make_mobile_surface_style(radius: int = 18, border_width: int = 2) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.98, 0.99, 1.0, 0.98)
+	style.border_color = Color(0.0, 0.48, 0.62, 0.9)
+	style.set_border_width_all(border_width)
+	style.corner_radius_top_left = radius
+	style.corner_radius_top_right = radius
+	style.corner_radius_bottom_left = radius
+	style.corner_radius_bottom_right = radius
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.25)
+	style.shadow_size = 8
+	return style
+
+
+func apply_mobile_style_recursive(root: Control) -> void:
+	for child in root.get_children():
+		if child is Panel:
+			var child_panel := child as Panel
+			child_panel.self_modulate = Color.WHITE
+			child_panel.add_theme_stylebox_override("panel", make_mobile_surface_style())
+		elif child is Button:
+			var child_button := child as Button
+			child_button.modulate = Color.WHITE
+			child_button.add_theme_color_override("font_color", Color(0.03, 0.05, 0.08))
+			child_button.add_theme_color_override("font_hover_color", Color(0.03, 0.05, 0.08))
+			child_button.add_theme_color_override("font_pressed_color", Color(0.03, 0.05, 0.08))
+			child_button.add_theme_stylebox_override("normal", make_mobile_surface_style(14, 2))
+			var pressed_style := make_mobile_surface_style(14, 3)
+			pressed_style.bg_color = Color(0.80, 0.95, 0.98, 1.0)
+			child_button.add_theme_stylebox_override("pressed", pressed_style)
+			child_button.add_theme_stylebox_override("hover", pressed_style)
+		elif child is Label:
+			var child_label := child as Label
+			var is_title: bool = "title" in str(child_label.name).to_lower()
+			child_label.add_theme_color_override(
+				"font_color",
+				Color(0.0, 0.48, 0.62) if is_title else Color(0.03, 0.05, 0.08)
+			)
+
+		if child is Control:
+			apply_mobile_style_recursive(child as Control)
+
+
+func apply_mobile_modal_styles() -> void:
+	if not mobile_hud_enabled:
+		return
+
+	for panel in [tutorial_panel, end_panel, guided_tutorial_panel]:
+		if panel == null:
+			continue
+		panel.self_modulate = Color.WHITE
+		panel.add_theme_stylebox_override("panel", make_mobile_surface_style(22, 2))
+		apply_mobile_style_recursive(panel)
 
 
 func style_input_field(control: Control, font_size: int = 18) -> void:
@@ -391,6 +666,7 @@ func clear_network() -> void:
 	output_nodes.clear()
 	connections.clear()
 	output_node = null
+	clear_selected_input_node()
 
 	if network_root != null:
 		for child in network_root.get_children():
@@ -621,7 +897,7 @@ func calculate_output_without_move() -> void:
 	status_label.text = current_level["name"] + " - ADJUST THE NETWORK"
 
 
-func update_output(changed_node: Node3D = null) -> void:
+func update_output(changed_node: Node3D = null, direction: int = 0) -> void:
 	if not game_started:
 		return
 
@@ -633,6 +909,7 @@ func update_output(changed_node: Node3D = null) -> void:
 
 	var current_error: float = abs(target_value - current_output)
 	var delta_error: float = previous_error - current_error
+	play_input_direction_feedback(changed_node, direction)
 
 	if delta_error > 0.0:
 		combo += 1
@@ -669,6 +946,46 @@ func play_node_move_feedback(changed_node: Node3D, is_good_move: bool) -> void:
 		changed_node.play_success_feedback()
 	elif not is_good_move and changed_node.has_method("play_error_feedback"):
 		changed_node.play_error_feedback()
+
+
+func play_input_direction_feedback(changed_node: Node3D, direction: int) -> void:
+	if changed_node == null or direction == 0:
+		return
+
+	var camera := get_feedback_camera()
+	if camera == null:
+		if changed_node.has_method("play_input_arrival_feedback"):
+			changed_node.play_input_arrival_feedback(direction)
+		return
+
+	var effect := FLOATING_INPUT_EFFECT_SCENE.instantiate() as Node3D
+	get_tree().current_scene.add_child(effect)
+	var start_position := camera.global_position - camera.global_transform.basis.z.normalized() * 0.55
+	start_position += camera.global_transform.basis.y.normalized() * -0.08
+	effect.setup(start_position, changed_node, direction)
+
+
+func get_feedback_camera() -> Camera3D:
+	var ar_manager := get_node_or_null("../ARManager")
+	if ar_manager != null and ar_manager.has_method("get_active_camera"):
+		var active_camera := ar_manager.get_active_camera() as Camera3D
+		if active_camera != null:
+			return active_camera
+
+	return player_node.get_node_or_null("Camera3D") as Camera3D if player_node != null else null
+
+
+func play_invalid_input_feedback() -> void:
+	if crosshair_label == null:
+		return
+
+	var original_modulate := crosshair_label.modulate
+	crosshair_label.modulate = Color(1.0, 0.2, 0.16)
+	var tween := create_tween()
+	tween.tween_property(crosshair_label, "position:x", crosshair_label.position.x + 8.0, 0.05)
+	tween.tween_property(crosshair_label, "position:x", crosshair_label.position.x - 8.0, 0.05)
+	tween.tween_property(crosshair_label, "position:x", crosshair_label.position.x, 0.05)
+	tween.tween_property(crosshair_label, "modulate", original_modulate, 0.12)
 
 
 func calculate_network_output() -> float:
@@ -1110,7 +1427,7 @@ func setup_end_panel_ui() -> void:
 
 	end_panel.z_index = 20
 	end_panel.visible = false
-	end_panel.size = Vector2(620, 470)
+	end_panel.size = Vector2(700, 500)
 	style_panel_dark(end_panel)
 
 	end_title = get_or_create_label(end_panel, "EndTitle")
@@ -1120,30 +1437,30 @@ func setup_end_panel_ui() -> void:
 	var quit_button := get_or_create_button(end_panel, "QuitButton")
 
 	end_title.position = Vector2(0, 35)
-	end_title.size = Vector2(620, 75)
+	end_title.size = Vector2(700, 75)
 	end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	end_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	style_label_title(end_title, 56)
 
-	end_text.position = Vector2(35, 120)
-	end_text.size = Vector2(550, 230)
+	end_text.position = Vector2(55, 120)
+	end_text.size = Vector2(590, 240)
 	end_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	end_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	style_label_primary(end_text, 25)
 
-	retry_button.position = Vector2(45, 380)
-	retry_button.size = Vector2(165, 58)
+	retry_button.position = Vector2(55, 400)
+	retry_button.size = Vector2(180, 64)
 	style_button(retry_button, 23)
 	retry_button.pressed.connect(reset_level)
 
-	next_button.position = Vector2(228, 380)
-	next_button.size = Vector2(165, 58)
+	next_button.position = Vector2(260, 400)
+	next_button.size = Vector2(180, 64)
 	style_button(next_button, 23)
 	next_button.pressed.connect(go_to_next_level)
 
 	quit_button.text = "ESCI"
-	quit_button.position = Vector2(410, 380)
-	quit_button.size = Vector2(165, 58)
+	quit_button.position = Vector2(465, 400)
+	quit_button.size = Vector2(180, 64)
 	style_button(quit_button, 23)
 	quit_button.pressed.connect(quit_game)
 
@@ -1177,21 +1494,31 @@ func center_end_panel() -> void:
 		return
 
 	var screen_size: Vector2 = get_viewport().get_visible_rect().size
+	var max_size := screen_size - Vector2(40.0, 40.0)
+	var scale_factor: float = min(
+		1.0,
+		min(max_size.x / max(end_panel.size.x, 1.0), max_size.y / max(end_panel.size.y, 1.0))
+	)
+	end_panel.scale = Vector2.ONE * scale_factor
+	end_panel.pivot_offset = end_panel.size * 0.5
 	end_panel.position = screen_size * 0.5 - end_panel.size * 0.5
 
 
 func show_end_panel() -> void:
 	set_ui_mode(true)
+	set_modal_overlay_visible(true)
 	center_end_panel()
 	end_panel.visible = true
-	end_panel.scale = Vector2(0.75, 0.75)
+	var final_scale := end_panel.scale
+	end_panel.scale = final_scale * 0.82
 	end_panel.modulate = Color.WHITE
-	end_panel.self_modulate = Color(ui_panel_bg.r, ui_panel_bg.g, ui_panel_bg.b, 0.0)
+	var panel_color := Color.WHITE if mobile_hud_enabled else ui_panel_bg
+	end_panel.self_modulate = Color(panel_color.r, panel_color.g, panel_color.b, 0.0)
 
 	var tween := create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(end_panel, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_property(end_panel, "self_modulate:a", ui_panel_bg.a, 0.25)
+	tween.tween_property(end_panel, "scale", final_scale, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(end_panel, "self_modulate:a", panel_color.a, 0.25)
 
 
 func setup_edit_ui() -> void:
@@ -1611,22 +1938,22 @@ func create_tutorial_menu() -> void:
 	ui_root.add_child(tutorial_panel)
 
 	tutorial_panel.z_index = 40
-	tutorial_panel.size = Vector2(900, 780)
+	tutorial_panel.size = Vector2(1000, 650)
 	style_panel_dark(tutorial_panel)
 
 	tutorial_title = Label.new()
 	tutorial_panel.add_child(tutorial_title)
 	tutorial_title.text = "GRADIENT MASTER"
 	tutorial_title.position = Vector2(0, 25)
-	tutorial_title.size = Vector2(900, 70)
+	tutorial_title.size = Vector2(1000, 70)
 	tutorial_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tutorial_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	style_label_title(tutorial_title, 48)
 
 	tutorial_text = Label.new()
 	tutorial_panel.add_child(tutorial_text)
-	tutorial_text.position = Vector2(80, 110)
-	tutorial_text.size = Vector2(760, 315)
+	tutorial_text.position = Vector2(80, 100)
+	tutorial_text.size = Vector2(840, 265)
 	tutorial_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tutorial_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	style_label_primary(tutorial_text, 21)
@@ -1649,10 +1976,10 @@ func create_tutorial_menu() -> void:
 
 
 func create_tutorial_difficulty_buttons() -> void:
-	add_tutorial_label("DIFFICOLTA", Vector2(95, 650), Vector2(710, 32), 20)
+	add_tutorial_label("DIFFICOLTA", Vector2(120, 520), Vector2(760, 32), 22)
 
 	var labels: Array[String] = ["FACILE", "MEDIO", "DIFFICILE"]
-	var positions: Array[Vector2] = [Vector2(95, 700), Vector2(355, 700), Vector2(615, 700)]
+	var positions: Array[Vector2] = [Vector2(110, 555), Vector2(390, 555), Vector2(670, 555)]
 
 	for i in range(labels.size()):
 		var button := create_level_button(labels[i], positions[i])
@@ -1669,8 +1996,8 @@ func create_guided_tutorial_ui() -> void:
 
 	guided_tutorial_panel = Panel.new()
 	guided_tutorial_panel.name = "GuidedTutorialPanel"
-	guided_tutorial_panel.size = Vector2(540, 220)
-	guided_tutorial_panel.position = Vector2(24, 118)
+	guided_tutorial_panel.size = Vector2(700, 300)
+	guided_tutorial_panel.position = Vector2(24, 230)
 	guided_tutorial_panel.z_index = 14
 	guided_tutorial_panel.visible = false
 	style_panel_dark(guided_tutorial_panel)
@@ -1678,7 +2005,7 @@ func create_guided_tutorial_ui() -> void:
 
 	guided_tutorial_title = Label.new()
 	guided_tutorial_title.position = Vector2(24, 18)
-	guided_tutorial_title.size = Vector2(492, 34)
+	guided_tutorial_title.size = Vector2(652, 38)
 	guided_tutorial_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	guided_tutorial_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	style_label_title(guided_tutorial_title, 25)
@@ -1686,19 +2013,55 @@ func create_guided_tutorial_ui() -> void:
 
 	guided_tutorial_text = Label.new()
 	guided_tutorial_text.position = Vector2(24, 62)
-	guided_tutorial_text.size = Vector2(492, 108)
+	guided_tutorial_text.size = Vector2(652, 118)
 	guided_tutorial_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	guided_tutorial_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	guided_tutorial_text.mouse_filter = Control.MOUSE_FILTER_STOP
 	style_label_primary(guided_tutorial_text, 18)
 	guided_tutorial_panel.add_child(guided_tutorial_text)
+	guided_tutorial_text.gui_input.connect(_on_guided_tutorial_text_input)
 
 	guided_tutorial_footer = Label.new()
-	guided_tutorial_footer.position = Vector2(24, 176)
-	guided_tutorial_footer.size = Vector2(492, 28)
-	guided_tutorial_footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	guided_tutorial_footer.position = Vector2(24, 182)
+	guided_tutorial_footer.size = Vector2(652, 26)
+	guided_tutorial_footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	guided_tutorial_footer.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	style_label_secondary(guided_tutorial_footer, 15)
 	guided_tutorial_panel.add_child(guided_tutorial_footer)
+
+	guided_tutorial_back_button = create_guided_tutorial_button("INDIETRO", Vector2(24, 224))
+	guided_tutorial_back_button.pressed.connect(previous_guided_tutorial_step)
+	guided_tutorial_panel.add_child(guided_tutorial_back_button)
+
+	guided_tutorial_next_button = create_guided_tutorial_button("AVANTI", Vector2(190, 224))
+	guided_tutorial_next_button.pressed.connect(advance_guided_tutorial)
+	guided_tutorial_panel.add_child(guided_tutorial_next_button)
+
+	guided_tutorial_skip_button = create_guided_tutorial_button("SALTA", Vector2(356, 224))
+	guided_tutorial_skip_button.pressed.connect(skip_guided_tutorial)
+	guided_tutorial_panel.add_child(guided_tutorial_skip_button)
+
+	guided_tutorial_close_button = create_guided_tutorial_button("CHIUDI", Vector2(522, 224))
+	guided_tutorial_close_button.pressed.connect(end_guided_tutorial)
+	guided_tutorial_panel.add_child(guided_tutorial_close_button)
+
+
+func create_guided_tutorial_button(text: String, position_value: Vector2) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.position = position_value
+	button.size = Vector2(154, 54)
+	style_button(button, 18)
+	return button
+
+
+func _on_guided_tutorial_text_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
+		advance_guided_tutorial()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		advance_guided_tutorial()
+		get_viewport().set_input_as_handled()
 
 
 func start_guided_tutorial() -> void:
@@ -1731,6 +2094,18 @@ func advance_guided_tutorial() -> void:
 	show_guided_tutorial_step(guided_tutorial_step + 1)
 
 
+func previous_guided_tutorial_step() -> void:
+	if not guided_tutorial_active:
+		return
+
+	show_guided_tutorial_step(maxi(0, guided_tutorial_step - 1))
+
+
+func skip_guided_tutorial() -> void:
+	end_guided_tutorial()
+	check_game_state()
+
+
 func show_guided_tutorial_step(step: int) -> void:
 	guided_tutorial_active = true
 	guided_tutorial_step = step
@@ -1739,7 +2114,11 @@ func show_guided_tutorial_step(step: int) -> void:
 		return
 
 	guided_tutorial_panel.visible = true
+	center_guided_tutorial_panel()
 	remove_guided_tutorial_marker()
+	guided_tutorial_back_button.disabled = step <= 0
+	guided_tutorial_next_button.text = "CHIUDI" if step >= 3 else "AVANTI"
+	var continue_text := "tocca AVANTI o il testo" if mobile_hud_enabled else "SPAZIO o AVANTI = continua"
 
 	if step == 0:
 		guided_tutorial_title.text = "1/4 ORIENTATI NELLO SPAZIO"
@@ -1748,22 +2127,28 @@ func show_guided_tutorial_step(step: int) -> void:
 			+ "nodi hidden al centro e output a destra. Muovi lo sguardo "
 			+ "per distinguere nodi, connessioni e valori."
 		)
-		guided_tutorial_footer.text = "SPAZIO = continua"
+		guided_tutorial_footer.text = continue_text
 	elif step == 1:
 		guided_tutorial_title.text = "2/4 LEGGI L'OBIETTIVO"
 		guided_tutorial_text.text = (
 			"In alto trovi TARGET, OUTPUT, errore e mosse rimaste. "
 			+ "Vinci quando OUTPUT si avvicina al TARGET entro la tolleranza."
 		)
-		guided_tutorial_footer.text = "SPAZIO = continua"
+		guided_tutorial_footer.text = continue_text
 	elif step == 2:
 		guided_tutorial_title.text = "3/4 MODIFICA UN INPUT"
-		guided_tutorial_text.text = (
-			"Punta INPUT 1. Usa click sinistro o E per aumentare, "
-			+ "click destro o Q per diminuire. Il segnale cambia colore "
-			+ "in base all'effetto della mossa."
-		)
-		guided_tutorial_footer.text = "fai una modifica sul nodo evidenziato"
+		if mobile_hud_enabled:
+			guided_tutorial_text.text = (
+				"Punta INPUT 1 con il mirino. Usa + per aumentare il nodo mirato "
+				+ "e - per diminuirlo. Il segnale cambia colore in base all'effetto della mossa."
+			)
+		else:
+			guided_tutorial_text.text = (
+				"Punta INPUT 1. Usa click sinistro o E per aumentare, "
+				+ "click destro o Q per diminuire. Il segnale cambia colore "
+				+ "in base all'effetto della mossa."
+			)
+		guided_tutorial_footer.text = "modifica il nodo evidenziato oppure tocca AVANTI"
 		if not input_nodes.is_empty():
 			attach_guided_tutorial_marker(input_nodes[0])
 	else:
@@ -1773,7 +2158,7 @@ func show_guided_tutorial_step(step: int) -> void:
 			+ "una direzione meno efficace. Ora puoi completare il livello "
 			+ "o tornare al menu con ESC."
 		)
-		guided_tutorial_footer.text = "SPAZIO = termina tutorial"
+		guided_tutorial_footer.text = "tocca CHIUDI per terminare" if mobile_hud_enabled else "SPAZIO o CHIUDI = termina"
 
 
 func end_guided_tutorial() -> void:
@@ -1782,6 +2167,48 @@ func end_guided_tutorial() -> void:
 
 	if guided_tutorial_panel != null:
 		guided_tutorial_panel.visible = false
+
+
+func center_guided_tutorial_panel() -> void:
+	if guided_tutorial_panel == null:
+		return
+
+	var screen_size := get_viewport().get_visible_rect().size
+	var max_size := screen_size - Vector2(32.0, 160.0)
+	var scale_factor: float = min(
+		1.0,
+		min(
+			max_size.x / max(guided_tutorial_panel.size.x, 1.0),
+			max_size.y / max(guided_tutorial_panel.size.y, 1.0)
+		)
+	)
+	guided_tutorial_panel.scale = Vector2.ONE * scale_factor
+	guided_tutorial_panel.position = Vector2(
+		(screen_size.x - guided_tutorial_panel.size.x * scale_factor) * 0.5,
+		maxf(100.0, screen_size.y - guided_tutorial_panel.size.y * scale_factor - 145.0)
+	)
+
+
+func update_tutorial_instruction_text() -> void:
+	if tutorial_text == null:
+		return
+
+	var controls_text := (
+		"MOBILE: mira un nodo, + aumenta e - diminuisce. MENU apre i comandi."
+		if mobile_hud_enabled
+		else
+		"Click sinistro / E = aumenta il nodo guardato\n"
+		+ "Click destro / Q = diminuisce il nodo guardato\n"
+		+ "R = riprova   M = editor/solver   ESC = menu"
+	)
+	tutorial_text.text = (
+		"Il gioco ti mette dentro una piccola rete neurale nello spazio.\n"
+		+ "Il tutorial guidato ti accompagna nei primi passi: leggere target\n"
+		+ "e output, orientarti nella struttura e modificare un input.\n\n"
+		+ "Dopo il tutorial puoi affrontare i livelli liberamente.\n\n"
+		+ "CONTROLLI BASE:\n"
+		+ controls_text
+	)
 
 
 func attach_guided_tutorial_marker(target_node: Node3D) -> void:
@@ -1835,10 +2262,10 @@ func add_tutorial_label(text: String, position_value: Vector2, size_value: Vecto
 
 
 func create_level_buttons() -> void:
-	add_tutorial_label("AVVIO", Vector2(95, 465), Vector2(710, 32), 20)
+	add_tutorial_label("AVVIO", Vector2(120, 405), Vector2(760, 32), 22)
 
 	var labels: Array[String] = ["TUTORIAL", "LIVELLO 2", "LIVELLO 3"]
-	var positions: Array[Vector2] = [Vector2(95, 515), Vector2(355, 515), Vector2(615, 515)]
+	var positions: Array[Vector2] = [Vector2(110, 440), Vector2(390, 440), Vector2(670, 440)]
 
 	for i in range(labels.size()):
 		var button := create_level_button(labels[i], positions[i])
@@ -1851,8 +2278,8 @@ func create_level_buttons() -> void:
 
 
 func create_tutorial_exit_button() -> void:
-	var quit_button := create_level_button("ESCI GIOCO", Vector2(685, 25))
-	quit_button.size = Vector2(160, 50)
+	var quit_button := create_level_button("ESCI GIOCO", Vector2(805, 24))
+	quit_button.size = Vector2(165, 54)
 	tutorial_panel.add_child(quit_button)
 	quit_button.pressed.connect(quit_game)
 
@@ -1861,8 +2288,8 @@ func create_level_button(button_text: String, button_position: Vector2) -> Butto
 	var button := Button.new()
 	button.text = button_text
 	button.position = button_position
-	button.size = Vector2(190, 70)
-	style_button(button, 22)
+	button.size = Vector2(220, 64)
+	style_button(button, 24)
 	return button
 
 
@@ -1870,21 +2297,30 @@ func center_tutorial_panel() -> void:
 	if tutorial_panel == null:
 		return
 
-	tutorial_panel.position = get_viewport().get_visible_rect().size * 0.5 - tutorial_panel.size * 0.5
+	var screen_size := get_viewport().get_visible_rect().size
+	var max_size := screen_size - Vector2(32.0, 32.0)
+	var width_scale: float = max_size.x / max(tutorial_panel.size.x, 1.0)
+	var height_scale: float = max_size.y / max(tutorial_panel.size.y, 1.0)
+	var scale_factor: float = min(1.0, min(width_scale, height_scale))
+
+	tutorial_panel.scale = Vector2.ONE * scale_factor
+	tutorial_panel.position = screen_size * 0.5 - tutorial_panel.size * scale_factor * 0.5
 
 
 func set_main_hud_visible(value: bool) -> void:
-	target_label.visible = value
-	output_label.visible = value
-	moves_label.visible = value
-	status_label.visible = value
+	var desktop_hud_visible: bool = value and not mobile_hud_enabled
+
+	target_label.visible = desktop_hud_visible
+	output_label.visible = desktop_hud_visible
+	moves_label.visible = desktop_hud_visible
+	status_label.visible = desktop_hud_visible
 
 	if top_hud_panel != null:
-		top_hud_panel.visible = value
+		top_hud_panel.visible = desktop_hud_visible
 	if loss_panel != null:
-		loss_panel.visible = value
+		loss_panel.visible = desktop_hud_visible
 	if instability_panel != null:
-		instability_panel.visible = value
+		instability_panel.visible = desktop_hud_visible
 
 	if end_panel != null:
 		end_panel.visible = false
@@ -1905,6 +2341,7 @@ func show_tutorial_menu() -> void:
 	set_main_hud_visible(false)
 	hide_edit_panel()
 	clear_network()
+	set_modal_overlay_visible(true)
 
 	if tutorial_panel != null:
 		tutorial_panel.visible = true
@@ -1923,6 +2360,7 @@ func start_level(level_index: int) -> void:
 
 	if tutorial_panel != null:
 		tutorial_panel.visible = false
+	set_modal_overlay_visible(false)
 
 	hide_edit_panel()
 	set_ui_mode(false)
